@@ -39,6 +39,8 @@
     .copyrow { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
     .copyrow code { font-size: 14px !important; padding: 6px 10px !important; }
     .btn.small { font-size: 13px; padding: 6px 14px; }
+    .update-box { margin-top: 16px; border: 1px solid #b45309; background: rgba(245,158,11,.08); border-radius: 10px; padding: 18px 20px; }
+    .update-title { font-size: 15px; font-weight: 700; color: #fbbf24; margin-bottom: 6px; }
     .log { background: #0b0d12; border: 1px solid #2d3348; border-radius: 8px; padding: 14px 16px; font-size: 13px; line-height: 1.7; max-height: 300px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .log .err { color: #f87171; }
     .log .ok { color: #4ade80; }
@@ -98,6 +100,23 @@
       </ol>
     </div>
     <p id="extReady" class="rules" style="display:none;">Extension connected. <span id="extVer"></span></p>
+    <div id="extUpdate" class="update-box" style="display:none;">
+      <p class="update-title">Update available: you have <b id="updHave"></b>, the newest is <b>v{{ extension_version }}</b>.</p>
+      <p class="rules" style="margin-bottom:12px;">Chrome doesn't update this extension by itself. It takes about a minute:</p>
+      <a class="btn" href="/autopilot/extension.zip">Download v{{ extension_version }}</a>
+      <ol class="steps" style="margin-top:14px;">
+        <li><b style="color:#fbbf24;">Unzip it first.</b> On a Mac, double-click the zip. On Windows, right-click it and choose <b>Extract All</b>.</li>
+        <li>Replace your old <code>wis-cheat-code-autopilot</code> folder with the new one (same name, same place).</li>
+        <li>Open Chrome's extensions page: copy this address and paste it into the address bar.
+          <div class="copyrow">
+            <code>chrome://extensions</code>
+            <button type="button" class="btn secondary small copy-ext">Copy</button>
+          </div></li>
+        <li>On <b>WIS Cheat Code Autopilot</b>, click the round reload arrow &#x21bb;.
+          <span class="hint">(If you put the new folder somewhere else, click <b>Remove</b> on the old one and use <b>Load unpacked</b> on the new folder instead.)</span></li>
+        <li>Reload this page. This box goes away when you're up to date.</li>
+      </ol>
+    </div>
   </div>
 
   <div class="card">
@@ -166,6 +185,12 @@
   fields.forEach((f) => { if (saved[f]) $(f).value = saved[f]; });
 
   let extReady = false;
+  const LATEST = '{{ extension_version }}';
+  const isOlder = (a, b) => {
+    const x = a.split('.').map(Number), y = b.split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); }
+    return false;
+  };
   const pending = {};
 
   window.addEventListener('message', (ev) => {
@@ -177,6 +202,11 @@
       $('extPill').textContent = 'Connected'; $('extPill').className = 'pill ok';
       $('extMissing').style.display = 'none'; $('extReady').style.display = 'block';
       $('extVer').textContent = d.version ? '(v' + d.version + ')' : '';
+      if (d.version && isOlder(d.version, LATEST)) {
+        $('updHave').textContent = 'v' + d.version;
+        $('extUpdate').style.display = 'block';
+        $('extPill').textContent = 'Update available'; $('extPill').className = 'pill no';
+      }
       $('runBtn').disabled = false;
       return;
     }
@@ -190,13 +220,14 @@
     if (d.type === 'progress') log(d.text);
     if (d.type === 'result') { delete pending[d.id]; d.ok ? p.resolve(d.data) : p.reject(new Error(d.error)); }
   });
-  $('copyExtUrl').addEventListener('click', async () => {
+  document.querySelectorAll('#copyExtUrl, .copy-ext').forEach((btn) => btn.addEventListener('click', async () => {
     const url = 'chrome://extensions';
+    const code = btn.parentElement.querySelector('code');
     try { await navigator.clipboard.writeText(url); }
-    catch (e) { const r = document.createRange(); r.selectNodeContents($('extUrl')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); }
-    $('copyExtUrl').textContent = 'Copied! Paste it in the address bar';
-    setTimeout(() => { $('copyExtUrl').textContent = 'Copy'; }, 3000);
-  });
+    catch (e) { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); }
+    btn.textContent = 'Copied! Paste it in the address bar';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 3000);
+  }));
   window.postMessage({ source: 'wcc-page', type: 'ping' }, location.origin);
   setTimeout(() => { if (!extReady) { $('extPill').textContent = 'Not installed'; } }, 1500);
 
