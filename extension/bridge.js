@@ -9,7 +9,7 @@
     if (port) return port;
     port = chrome.runtime.connect({ name: 'autopilot' });
     port.onMessage.addListener((msg) => toPage(msg));
-    port.onDisconnect.addListener(() => { port = null; });
+    port.onDisconnect.addListener(() => { port = null; toPage({ type: 'disconnected' }); });
     return port;
   }
 

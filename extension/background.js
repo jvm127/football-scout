@@ -21,8 +21,15 @@ async function waitComplete(tabId, timeoutMs = 60000) {
   throw new Error('A page took too long to load.');
 }
 
+async function focusTab(tabId) {
+  try {
+    const t = await chrome.tabs.update(tabId, { active: true });
+    await chrome.windows.update(t.windowId, { focused: true });
+  } catch (e) { /* tab gone; the next step reports it */ }
+}
+
 async function goto(tabId, url) {
-  await chrome.tabs.update(tabId, { url });
+  await chrome.tabs.update(tabId, { url, active: true });
   return waitComplete(tabId);
 }
 
@@ -357,6 +364,7 @@ async function collect(tabId, p, say) {
   const off = await waitFor(tabId, pgTngCheckOffense, [school.name], 120000, 'the GDAnalyst play-by-play to load');
   if (off.err) throw new Error(`"${school.name}" is not in the Offense list. Options: ${off.options.join(', ')}`);
   say(`Checked "${off.label}" under Offense. Exporting CSV…`);
+  await focusTab(tabId);
   await sleep(800);
   const ex = await exec(tabId, pgTngExportCsv, []);
   if (!ex || !ex.csv) throw new Error('Export to CSV did not produce a file.');
@@ -374,6 +382,7 @@ async function apply(tabId, p, say) {
   await waitFor(tabId, pgEditorReady, [], 20000, 'the playbook editor');
 
   say('Filling in 1st, 2nd and 3rd down…');
+  await focusTab(tabId);
   const fill = await exec(tabId, pgFillPlaybook, [p.plan]);
   if (fill.problems.length) throw new Error('Stopped before saving: ' + fill.problems.join(' | '));
 
@@ -412,6 +421,8 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (msg) => {
     if (!msg || !msg.id || !['collect', 'apply'].includes(msg.type)) return;
     const say = (text) => send({ type: 'progress', id: msg.id, text });
+    // Keep the worker awake for the whole run (Chrome may stop an idle one).
+    const keepAlive = setInterval(() => { chrome.runtime.getPlatformInfo(() => {}); send({ type: 'heartbeat', id: msg.id }); }, 15000);
     try {
       const tabId = await getWorkTab(senderTab);
       const data = msg.type === 'collect' ? await collect(tabId, msg.payload, say) : await apply(tabId, msg.payload, say);
@@ -419,6 +430,7 @@ chrome.runtime.onConnect.addListener((port) => {
     } catch (e) {
       send({ type: 'result', id: msg.id, ok: false, error: e && e.message ? e.message : String(e) });
     } finally {
+      clearInterval(keepAlive);
       if (senderTab && msg.type === 'apply') chrome.tabs.update(senderTab.id, { active: true }).catch(() => {});
     }
   });

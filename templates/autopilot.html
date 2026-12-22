@@ -74,7 +74,7 @@
   </header>
 
   <h1>Defensive Autopilot</h1>
-  <p class="sub">Enter your team and this week's opponent. Autopilot pulls the opponent's last 7 regular-season games from The Next Guess, runs the defensive breakdown, and fills in your WhatIfSports defensive playbook for 1st, 2nd and 3rd down. Then it saves the playbook. Stay logged in to WhatIfSports and leave the tabs it opens alone until it finishes.</p>
+  <p class="sub">Enter your team and this week's opponent. Autopilot pulls the opponent's last 7 regular-season games from The Next Guess, runs the defensive breakdown, and fills in your WhatIfSports defensive playbook for 1st, 2nd and 3rd down. Then it saves the playbook. Stay logged in to WhatIfSports. It works in a tab next to this one; don't click around in that tab while it runs, and it brings you back here when it's done (about a minute). It doesn't download a file or open Defensive Game Planning. It sends the CSV straight to the same analyzer, and you can download the CSV from the progress log afterwards.</p>
 
   <div class="card" id="extCard">
     <h2>Step 1 · Chrome extension <span id="extPill" class="pill no">Checking…</span></h2>
@@ -180,8 +180,13 @@
       $('runBtn').disabled = false;
       return;
     }
+    if (d.type === 'disconnected') {
+      Object.keys(pending).forEach((id) => { pending[id].reject(new Error('The extension stopped in the middle of the run. Reload this page and run it again. If it keeps happening, go to chrome://extensions and click the reload arrow on WIS Cheat Code Autopilot.')); delete pending[id]; });
+      return;
+    }
     const p = pending[d.id];
     if (!p) return;
+    p.touched = Date.now();
     if (d.type === 'progress') log(d.text);
     if (d.type === 'result') { delete pending[d.id]; d.ok ? p.resolve(d.data) : p.reject(new Error(d.error)); }
   });
@@ -198,7 +203,16 @@
   function callExt(type, payload) {
     return new Promise((resolve, reject) => {
       const id = type + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-      pending[id] = { resolve, reject };
+      pending[id] = { resolve, reject, touched: Date.now() };
+      // If the extension goes quiet for 3 minutes, stop waiting and say so.
+      const watch = setInterval(() => {
+        const p = pending[id];
+        if (!p) { clearInterval(watch); return; }
+        if (Date.now() - p.touched > 180000) {
+          clearInterval(watch); delete pending[id];
+          reject(new Error('The extension stopped responding. Reload this page and run it again (and leave the tabs it opens alone until it finishes).'));
+        }
+      }, 5000);
       window.postMessage({ source: 'wcc-page', type, id, payload }, location.origin);
     });
   }
@@ -254,6 +268,12 @@
     $('planCard').style.display = 'none';
     try {
       const got = await callExt('collect', { world: v.world, division: v.division, team: v.team, opponent: v.opponent });
+      const csvUrl = URL.createObjectURL(new Blob([got.csv], { type: 'text/csv' }));
+      const a = document.createElement('a');
+      a.href = csvUrl; a.download = `${got.offense.replace(/[^A-Za-z0-9]+/g, '-')}-last-${got.games.length}-games.csv`;
+      a.textContent = `Download the CSV it used (${got.games.length} games)`;
+      a.style.color = '#93c5fd';
+      const line = document.createElement('div'); line.appendChild(a); $('log').appendChild(line);
       log('Analyzing ' + got.offense + "'s plays…");
       const r = await fetch('/api/autopilot/plan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
