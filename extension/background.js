@@ -33,10 +33,19 @@ async function goto(tabId, url) {
   return waitComplete(tabId);
 }
 
-async function exec(tabId, func, args = []) {
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args });
-  return res ? res.result : undefined;
+// Runs func in the page. A frozen or hung page never answers, so every call
+// has a time limit and fails with a clear error instead of waiting forever.
+async function exec(tabId, func, args = [], timeoutMs = 45000) {
+  let timer;
+  const run = chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args });
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('PAGE_TIMEOUT')), timeoutMs); });
+  try {
+    const [res] = await Promise.race([run, limit]);
+    return res ? res.result : undefined;
+  } finally { clearTimeout(timer); }
 }
+
+function pgVisibility() { return document.visibilityState; }
 
 // Runs func in the page until it returns something truthy.
 async function waitFor(tabId, func, args, timeoutMs, what) {
@@ -364,10 +373,23 @@ async function collect(tabId, p, say) {
   const off = await waitFor(tabId, pgTngCheckOffense, [school.name], 120000, 'the GDAnalyst play-by-play to load');
   if (off.err) throw new Error(`"${school.name}" is not in the Offense list. Options: ${off.options.join(', ')}`);
   say(`Checked "${off.label}" under Offense. Exporting CSV…`);
-  await focusTab(tabId);
-  await sleep(800);
-  const ex = await exec(tabId, pgTngExportCsv, []);
-  if (!ex || !ex.csv) throw new Error('Export to CSV did not produce a file.');
+  let ex = null;
+  let lastErr = '';
+  for (let attempt = 1; attempt <= 2 && !(ex && ex.csv); attempt++) {
+    await focusTab(tabId);
+    await sleep(attempt === 1 ? 800 : 2500);
+    let vis = '?';
+    try { vis = await exec(tabId, pgVisibility, [], 10000); } catch (e) { vis = 'not answering'; }
+    if (vis !== 'visible') say(`The Next Guess tab is ${vis === 'hidden' ? 'in the background' : vis}; bringing it to the front…`);
+    try {
+      ex = await exec(tabId, pgTngExportCsv, [], 30000);
+      if (!ex || !ex.csv) lastErr = (ex && ex.err) || 'no file';
+    } catch (e) {
+      lastErr = e.message === 'PAGE_TIMEOUT' ? 'the page stopped responding' : e.message;
+    }
+    if (!(ex && ex.csv) && attempt === 1) say(`Export try 1 failed (${lastErr}). Trying again…`);
+  }
+  if (!ex || !ex.csv) throw new Error(`Export to CSV failed twice (${lastErr}). Keep The Next Guess tab in front while it runs, then try again.`);
   say(`Got the CSV (${Math.round(ex.csv.length / 1024)} KB).`);
   return { csv: ex.csv, offense: off.label, school, games: sel.games };
 }
@@ -383,7 +405,7 @@ async function apply(tabId, p, say) {
 
   say('Filling in 1st, 2nd and 3rd down…');
   await focusTab(tabId);
-  const fill = await exec(tabId, pgFillPlaybook, [p.plan]);
+  const fill = await exec(tabId, pgFillPlaybook, [p.plan], 60000);
   if (fill.problems.length) throw new Error('Stopped before saving: ' + fill.problems.join(' | '));
 
   say('Saving the playbook…');
@@ -394,7 +416,8 @@ async function apply(tabId, p, say) {
   await waitFor(tabId, pgEditorReady, [], 20000, 'the playbook editor to reload');
 
   say('Saved. Re-reading every value to double-check…');
-  const ver = await exec(tabId, pgVerifyPlaybook, [p.plan]);
+  await focusTab(tabId);
+  const ver = await exec(tabId, pgVerifyPlaybook, [p.plan], 60000);
   return { log: fill.log, verified: ver.checked, mismatches: ver.bad, playbookUrl: pb.href };
 }
 
@@ -428,7 +451,9 @@ chrome.runtime.onConnect.addListener((port) => {
       const data = msg.type === 'collect' ? await collect(tabId, msg.payload, say) : await apply(tabId, msg.payload, say);
       send({ type: 'result', id: msg.id, ok: true, data });
     } catch (e) {
-      send({ type: 'result', id: msg.id, ok: false, error: e && e.message ? e.message : String(e) });
+      let m = e && e.message ? e.message : String(e);
+      if (m === 'PAGE_TIMEOUT') m = 'A page stopped responding (Chrome may have paused the tab). Keep the tab Autopilot opens in front while it runs, then try again.';
+      send({ type: 'result', id: msg.id, ok: false, error: m });
     } finally {
       clearInterval(keepAlive);
       if (senderTab && msg.type === 'apply') chrome.tabs.update(senderTab.id, { active: true }).catch(() => {});
