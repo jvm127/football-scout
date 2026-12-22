@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "WIS Cheat Code Autopilot",
+  "version": "1.0.0",
+  "description": "Runs the WIS Cheat Code Defensive Autopilot: pulls the opponent's plays from The Next Guess and fills in your WhatIfSports defensive playbook.",
+  "permissions": ["scripting", "tabs"],
+  "host_permissions": [
+    "https://www.whatifsports.com/*",
+    "https://www.thenextguess.com/*",
+    "https://wischeatcode.com/*",
+    "https://www.wischeatcode.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://wischeatcode.com/autopilot*",
+        "https://www.wischeatcode.com/autopilot*",
+        "http://localhost/autopilot*",
+        "http://127.0.0.1/autopilot*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

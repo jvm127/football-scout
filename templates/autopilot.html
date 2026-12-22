@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Defensive Autopilot — WIS Cheat Code</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0f1117; color: #e2e8f0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; min-height: 100vh; padding: 32px 24px; }
+    .container { max-width: 860px; margin: 0 auto; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 36px; padding-bottom: 24px; border-bottom: 1px solid #2d3348; flex-wrap: wrap; }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 560px; }
+    .nav-link { font-size: 12px; font-weight: 600; color: #94a3b8; text-decoration: none; padding: 6px 12px; border: 1px solid #2d3348; border-radius: 6px; white-space: nowrap; }
+    .nav-link:hover { color: #e2e8f0; border-color: #4f6ef7; background: #1e2130; }
+    .nav-link.active { color: #e2e8f0; border-color: #4f6ef7; }
+    h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px; }
+    .sub { color: #94a3b8; font-size: 14px; line-height: 1.55; margin-bottom: 28px; max-width: 680px; }
+    .card { background: #1e2130; border: 1px solid #2d3348; border-radius: 12px; padding: 26px 30px; margin-bottom: 24px; }
+    .card h2 { font-size: 13px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 18px; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } .card { padding: 20px; } }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    label { font-size: 11px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
+    input, select { background: #0f1117; border: 1px solid #2d3348; border-radius: 8px; color: #e2e8f0; font: inherit; font-size: 14px; padding: 10px 12px; outline: none; }
+    input:focus, select:focus { border-color: #4f6ef7; }
+    .hint { font-size: 12px; color: #64748b; }
+    .actions { display: flex; align-items: center; gap: 14px; margin-top: 22px; flex-wrap: wrap; }
+    .btn { background: #4f6ef7; color: #fff; border: 0; border-radius: 8px; font: inherit; font-weight: 700; font-size: 15px; padding: 12px 22px; cursor: pointer; text-decoration: none; display: inline-block; }
+    .btn:hover { background: #3d5be0; }
+    .btn:disabled { background: #2d3348; color: #64748b; cursor: not-allowed; }
+    .btn.secondary { background: transparent; border: 1px solid #2d3348; color: #cbd5e1; }
+    .status { font-size: 13px; color: #94a3b8; }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .pill.ok { background: rgba(34,197,94,.15); color: #4ade80; }
+    .pill.no { background: rgba(245,158,11,.15); color: #fbbf24; }
+    ol.steps { margin: 4px 0 0 18px; color: #cbd5e1; font-size: 14px; line-height: 1.8; }
+    ol.steps code { background: #0f1117; border: 1px solid #2d3348; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+    .log { background: #0b0d12; border: 1px solid #2d3348; border-radius: 8px; padding: 14px 16px; font-size: 13px; line-height: 1.7; max-height: 300px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .log .err { color: #f87171; }
+    .log .ok { color: #4ade80; }
+    .rules { font-size: 13px; color: #94a3b8; line-height: 1.7; }
+    .rules b { color: #e2e8f0; }
+    .formation { margin-top: 26px; }
+    .formation h3 { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
+    .formation .meta { font-size: 13px; color: #64748b; margin-bottom: 12px; }
+    .downs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    @media (max-width: 760px) { .downs { grid-template-columns: 1fr; } }
+    .down { background: #161924; border: 1px solid #2d3348; border-radius: 10px; overflow: hidden; }
+    .down .dh { background: #232838; padding: 9px 14px; font-weight: 700; font-size: 13px; }
+    .down table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .down td { padding: 8px 12px; border-top: 1px solid #232838; }
+    .down td.r { color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+    .down td.p { text-align: right; font-weight: 700; }
+    .down .set { font-weight: 600; }
+    .set.pass { color: #60a5fa; } .set.base { color: #e2e8f0; } .set.blitz { color: #f472b6; }
+    .muted { color: #64748b; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <img src="https://assets.cdn.filesafe.space/hT14gzW082yuiAZaRY8l/media/69b751fdad02763a460b988c.png" alt="WIS Cheat Code" style="height:81px;width:auto;"/>
+    <div class="nav-links">
+      <a href="/dashboard" class="nav-link">Dashboard</a>
+      <a href="/scout" class="nav-link">Defensive Game Planning</a>
+      <a href="/autopilot" class="nav-link active">Defensive Autopilot</a>
+      <a href="/offensive" class="nav-link">Offensive Game Planning</a>
+      <a href="/account" class="nav-link">My Account</a>
+    </div>
+  </header>
+
+  <h1>Defensive Autopilot</h1>
+  <p class="sub">Enter your team and this week's opponent. Autopilot pulls the opponent's last 7 regular-season games from The Next Guess, runs the defensive breakdown, and fills in your WhatIfSports defensive playbook for 1st, 2nd and 3rd down. Then it saves the playbook. Stay logged in to WhatIfSports and leave the tabs it opens alone until it finishes.</p>
+
+  <div class="card" id="extCard">
+    <h2>Step 1 · Chrome extension <span id="extPill" class="pill no">Checking…</span></h2>
+    <div id="extMissing">
+      <p class="rules" style="margin-bottom:12px;">Autopilot needs a small Chrome extension so it can work in your own logged-in WhatIfSports and The Next Guess tabs. It only runs when you press the button on this page.</p>
+      <a class="btn secondary" href="/autopilot/extension.zip">Download the extension{% if extension_version %} (v{{ extension_version }}){% endif %}</a>
+      <ol class="steps" style="margin-top:14px;">
+        <li>Unzip the download. You get a folder called <code>wis-cheat-code-autopilot</code>.</li>
+        <li>In Chrome, open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right).</li>
+        <li>Click <b>Load unpacked</b> and pick that folder.</li>
+        <li>Come back here and reload this page.</li>
+      </ol>
+    </div>
+    <p id="extReady" class="rules" style="display:none;">Extension connected. <span id="extVer"></span></p>
+  </div>
+
+  <div class="card">
+    <h2>Step 2 · This week's game</h2>
+    <div class="grid">
+      <div class="field">
+        <label for="world">World</label>
+        <select id="world">
+          {% for w in ['Bryant','Camp','Dobie','Hayes','Heisman','Leahy','Rockne','Stagg','Warner','Wilkinson','Yost'] %}
+          <option value="{{ w }}">{{ w }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="division">Opponent's division</label>
+        <select id="division">
+          <option value="D-IA">D-IA (Division I)</option>
+          <option value="D-IAA">D-IAA</option>
+          <option value="D-II">D-II</option>
+          <option value="D-III">D-III</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="team">Your team</label>
+        <input id="team" placeholder="e.g. Notre Dame" autocomplete="off"/>
+        <span class="hint">As it shows in the WhatIfSports team dropdown.</span>
+      </div>
+      <div class="field">
+        <label for="opponent">Opponent</label>
+        <input id="opponent" placeholder="e.g. Florida State" autocomplete="off"/>
+        <span class="hint">As The Next Guess spells it.</span>
+      </div>
+      <div class="field">
+        <label for="playbook">Defensive playbook to fill</label>
+        <input id="playbook" placeholder="Same as your team name" autocomplete="off"/>
+        <span class="hint">Your custom playbook in Coaching → Playbooks → Defense.</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="runBtn" disabled>Run Defensive Autopilot</button>
+      <span class="status" id="runStatus"></span>
+    </div>
+  </div>
+
+  <div class="card" id="logCard" style="display:none;">
+    <h2>Progress</h2>
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="card" id="planCard" style="display:none;">
+    <h2>What gets set</h2>
+    <p class="rules">
+      Normal and Inside Own get the same settings. Set (Manage): run under 40% → <b>34 Passing</b>, 40–59% → <b>34</b>, 60%+ → <b>34 Blitz</b> (3-4:Run + Blitz).
+      Blitz: 39% or less → <b>0%</b>, 40–50% → <b>30%</b>, over 50% → <b>the run %</b>.
+      Range distances: 1st down 6 / 10, 2nd down 5 / 10, 3rd down 4 / 9. 4th down and formations with fewer than 20 plays are left alone.
+    </p>
+    <div id="plan"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const fields = ['world', 'division', 'team', 'opponent', 'playbook'];
+  const saved = JSON.parse(localStorage.getItem('wccAutopilot') || '{}');
+  fields.forEach((f) => { if (saved[f]) $(f).value = saved[f]; });
+
+  let extReady = false;
+  const pending = {};
+
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window) return;
+    const d = ev.data;
+    if (!d || d.source !== 'wcc-ext') return;
+    if (d.type === 'ready') {
+      extReady = true;
+      $('extPill').textContent = 'Connected'; $('extPill').className = 'pill ok';
+      $('extMissing').style.display = 'none'; $('extReady').style.display = 'block';
+      $('extVer').textContent = d.version ? '(v' + d.version + ')' : '';
+      $('runBtn').disabled = false;
+      return;
+    }
+    const p = pending[d.id];
+    if (!p) return;
+    if (d.type === 'progress') log(d.text);
+    if (d.type === 'result') { delete pending[d.id]; d.ok ? p.resolve(d.data) : p.reject(new Error(d.error)); }
+  });
+  window.postMessage({ source: 'wcc-page', type: 'ping' }, location.origin);
+  setTimeout(() => { if (!extReady) { $('extPill').textContent = 'Not installed'; } }, 1500);
+
+  function callExt(type, payload) {
+    return new Promise((resolve, reject) => {
+      const id = type + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      pending[id] = { resolve, reject };
+      window.postMessage({ source: 'wcc-page', type, id, payload }, location.origin);
+    });
+  }
+
+  function log(text, cls) {
+    const div = document.createElement('div');
+    if (cls) div.className = cls;
+    div.textContent = text;
+    $('log').appendChild(div);
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ORD = { 1: '1st', 2: '2nd', 3: '3rd' };
+  const KIND = { '34 Passing': 'pass', '34': 'base', '34 Blitz': 'blitz' };
+
+  function renderPlan(plan) {
+    let html = '';
+    plan.formations.forEach((f) => {
+      html += `<div class="formation"><h3>${esc(f.wis_name || f.formation)}</h3>
+        <div class="meta">${esc(f.formation)} · ${f.play_count} plays${f.wis_name ? '' : ' · <span style="color:#f87171">no matching WIS row, skipped</span>'}</div><div class="downs">`;
+      [1, 2, 3].forEach((d) => {
+        html += `<div class="down"><div class="dh">${ORD[d]} Down</div><table>`;
+        f.downs[d].forEach((b) => {
+          if (b.skip) {
+            html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td><td class="muted" colspan="2">no plays: left as is</td></tr>`;
+          } else {
+            html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td>
+              <td><span class="set ${KIND[b.set_label]}">${esc(b.set_label)}</span><br><span class="muted">blitz ${b.blitz}%</span></td>
+              <td class="p">${b.run_pct}%<br><span class="muted" style="font-weight:400">${b.runs}/${b.total}</span></td></tr>`;
+          }
+        });
+        html += '</table></div>';
+      });
+      html += '</div></div>';
+    });
+    if (!plan.formations.length) html = '<p class="muted">No formation had 20+ plays, so there is nothing to set.</p>';
+    $('plan').innerHTML = html;
+    $('planCard').style.display = 'block';
+  }
+
+  $('runBtn').addEventListener('click', async () => {
+    const v = {};
+    fields.forEach((f) => { v[f] = $(f).value.trim(); });
+    if (!v.team || !v.opponent) { $('runStatus').textContent = 'Enter your team and the opponent.'; return; }
+    if (!v.playbook) v.playbook = v.team;
+    localStorage.setItem('wccAutopilot', JSON.stringify(Object.assign({}, v, { playbook: $('playbook').value.trim() })));
+
+    $('runBtn').disabled = true;
+    $('runStatus').textContent = 'Running…';
+    $('log').innerHTML = '';
+    $('logCard').style.display = 'block';
+    $('planCard').style.display = 'none';
+    try {
+      const got = await callExt('collect', { world: v.world, division: v.division, team: v.team, opponent: v.opponent });
+      log('Analyzing ' + got.offense + "'s plays…");
+      const r = await fetch('/api/autopilot/plan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ team: got.offense, csv: got.csv }),
+      });
+      const plan = await r.json();
+      if (!r.ok) throw new Error(plan.error || ('Analysis failed (' + r.status + ')'));
+      log(`${plan.total_plays} plays analyzed. Formations with 20+ plays: ${plan.formations.map((f) => f.formation).join(', ') || 'none'}.`);
+      renderPlan(plan);
+      const usable = plan.formations.filter((f) => f.wis_name);
+      if (!usable.length) throw new Error('Nothing to set in the playbook.');
+
+      const res = await callExt('apply', { world: v.world, team: v.team, playbook: v.playbook, plan: { ranges: plan.ranges, formations: usable } });
+      res.log.forEach((line) => log(line));
+      if (res.mismatches.length) {
+        res.mismatches.forEach((m) => log('Mismatch: ' + m, 'err'));
+        throw new Error('Saved, but some values did not stick. Check the playbook.');
+      }
+      log(`Done. Saved and double-checked ${res.verified} settings in "${v.playbook}".`, 'ok');
+      $('runStatus').textContent = 'Done. Playbook saved.';
+    } catch (e) {
+      log(e.message, 'err');
+      $('runStatus').textContent = 'Stopped. See the progress log.';
+    } finally {
+      $('runBtn').disabled = !extReady;
+    }
+  });
+})();
+</script>
+</body>
+</html>

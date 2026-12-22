@@ -2601,6 +2601,142 @@ def analyze_route():
     )
 
 
+# ─── Defensive Autopilot ─────────────────────────────────────────────────────
+# Turns the /scout run-percentage breakdown into WhatIfSports defensive
+# playbook settings. The Chrome extension (extension/ folder) collects the
+# CSV from The Next Guess and types these settings into the WIS playbook.
+
+# Analyzer formation name (CSV "OForm") → row name on the WIS playbook page.
+WIS_FORMATION_NAMES = {
+    'iform': 'I-Formation', 'iformation': 'I-Formation', 'i': 'I-Formation',
+    'pro': 'Pro-Set', 'proset': 'Pro-Set',
+    'trips': 'Trips',
+    'shot': 'Shotgun', 'shotgun': 'Shotgun',
+    'ndbox': 'Notre Dame Box', 'notredamebox': 'Notre Dame Box', 'nd': 'Notre Dame Box',
+    'wishbone': 'Wishbone', 'wish': 'Wishbone', 'wb': 'Wishbone',
+}
+
+# Set (Manage) choices, matched on the WIS dropdown by option text first.
+AUTOPILOT_SETS = {
+    'pass':  {'text': '3-4:34 vs Passing', 'value': '1|2', 'label': '34 Passing'},
+    'base':  {'text': '3-4',               'value': '1|0', 'label': '34'},
+    'blitz': {'text': '3-4:Run + Blitz',   'value': '1|3', 'label': '34 Blitz'},
+}
+
+
+def autopilot_set_for(run_pct):
+    """0-39% run → 34 Passing, 40-59% → 34, 60%+ → 34 Blitz."""
+    if run_pct < 40:
+        return 'pass'
+    if run_pct < 60:
+        return 'base'
+    return 'blitz'
+
+
+def autopilot_blitz_for(run_pct):
+    """39% or less → 0, 40-50% → 30, over 50% → same as the run %."""
+    if run_pct <= 39:
+        return 0
+    if run_pct <= 50:
+        return 30
+    return run_pct
+
+
+def wis_formation_name(name):
+    key = re.sub(r'[^a-z]', '', (name or '').lower())
+    return WIS_FORMATION_NAMES.get(key)
+
+
+def build_defense_plan(formations):
+    """formations: the dict _analyze_rows returns. Returns a JSON-able plan."""
+    plan = []
+    for fname, fdata in formations.items():
+        wis_name = wis_formation_name(fname)
+        downs = {}
+        for down in (1, 2, 3):
+            rows = []
+            for b in fdata['results'][down]:
+                pct = b['run_pct']
+                row = {
+                    'range': b['label'], 'yards': b['range'],
+                    'runs': b['runs'], 'total': b['total'], 'run_pct': pct,
+                }
+                if pct is None:
+                    row['skip'] = True  # no plays — leave the WIS row as it is
+                else:
+                    kind = autopilot_set_for(pct)
+                    row.update({
+                        'set_text': AUTOPILOT_SETS[kind]['text'],
+                        'set_value': AUTOPILOT_SETS[kind]['value'],
+                        'set_label': AUTOPILOT_SETS[kind]['label'],
+                        'rush': pct,
+                        'blitz': autopilot_blitz_for(pct),
+                    })
+                rows.append(row)
+            downs[str(down)] = rows
+        plan.append({
+            'formation': fname, 'wis_name': wis_name,
+            'play_count': fdata['play_count'], 'downs': downs,
+        })
+    ranges = {str(d): {'medium': DOWN_THRESHOLDS[d][0], 'long': DOWN_THRESHOLDS[d][1]} for d in (1, 2, 3)}
+    return {'formations': plan, 'ranges': ranges}
+
+
+EXTENSION_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extension')
+
+
+def _extension_version():
+    try:
+        import json as _json
+        with open(os.path.join(EXTENSION_DIR, 'manifest.json')) as fh:
+            return _json.load(fh).get('version', '')
+    except Exception:
+        return ''
+
+
+@app.route("/autopilot", methods=["GET"])
+@tool_required('scout')
+def autopilot_page():
+    return render_template("autopilot.html", extension_version=_extension_version())
+
+
+@app.route("/api/autopilot/plan", methods=["POST"])
+@tool_required('scout')
+def autopilot_plan():
+    data = request.get_json(silent=True) or {}
+    team = (data.get('team') or '').strip()
+    csv_text = data.get('csv') or ''
+    if not team or not csv_text:
+        return jsonify(error="Need the opponent name and the play-by-play CSV."), 400
+    try:
+        total_plays, _results, formations, all_names = analyze_text(team, csv_text.lstrip('\ufeff'))
+    except Exception as e:
+        return jsonify(error=f"Could not read the CSV: {e}"), 400
+    if total_plays == 0:
+        return jsonify(error=f"No plays found for '{team}' in the CSV."), 400
+    out = build_defense_plan(formations)
+    out.update({'team': team, 'total_plays': total_plays, 'all_formations': all_names})
+    return jsonify(out)
+
+
+@app.route("/autopilot/extension.zip", methods=["GET"])
+@tool_required('scout')
+def autopilot_extension_zip():
+    import zipfile
+    from flask import send_file
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for root, _dirs, files in os.walk(EXTENSION_DIR):
+            for f in files:
+                if f.startswith('.'):
+                    continue
+                full = os.path.join(root, f)
+                z.write(full, os.path.join('wis-cheat-code-autopilot', os.path.relpath(full, EXTENSION_DIR)))
+    buf.seek(0)
+    return send_file(buf, mimetype='application/zip', as_attachment=True,
+                     download_name='wis-cheat-code-autopilot.zip')
+
+
 # ─── AI output validation layer ──────────────────────────────────────────────
 
 def validate_ai_output(text):
