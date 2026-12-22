@@ -70,11 +70,18 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 28px;
     }
+    /* A button left alone on the last row sits in the middle column */
+    .tool-grid > .tool-btn:last-child:nth-child(3n+1) { grid-column: 2; }
     @media (max-width: 740px) {
       .tool-grid { grid-template-columns: repeat(2, 1fr); gap: 20px; }
+      .tool-grid > .tool-btn:last-child:nth-child(3n+1) { grid-column: auto; }
+      .tool-grid > .tool-btn:last-child:nth-child(odd) {
+        grid-column: 1 / -1; justify-self: center; width: calc(50% - 10px);
+      }
     }
     @media (max-width: 480px) {
       .tool-grid { grid-template-columns: 1fr; gap: 16px; }
+      .tool-grid > .tool-btn:last-child:nth-child(odd) { grid-column: auto; width: 100%; }
     }
 
     .tool-btn {
