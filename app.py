@@ -2616,16 +2616,14 @@ WIS_FORMATION_NAMES = {
     'wishbone': 'Wishbone', 'wish': 'Wishbone', 'wb': 'Wishbone',
 }
 
-# Set (Manage) choices, matched on the WIS dropdown by option text first.
-AUTOPILOT_SETS = {
-    'pass':  {'text': '3-4:34 vs Passing', 'value': '1|2', 'label': '34 Passing'},
-    'base':  {'text': '3-4',               'value': '1|0', 'label': '34'},
-    'blitz': {'text': '3-4:Run + Blitz',   'value': '1|3', 'label': '34 Blitz'},
-}
+# Which kind of set each run % calls for. The extension maps the kind to the
+# coach's own set names for the chosen defense (set names are custom per coach).
+AUTOPILOT_KINDS = {'pass': 'Pass set', 'base': 'Base', 'blitz': 'Blitz set'}
+AUTOPILOT_DEFENSES = ['3-4', '4-3', '4-4', '5-2', 'Nickel', 'Dime']
 
 
 def autopilot_set_for(run_pct):
-    """0-39% run → 34 Passing, 40-59% → 34, 60%+ → 34 Blitz."""
+    """0-39% run → pass set, 40-59% → base, 60%+ → blitz set."""
     if run_pct < 40:
         return 'pass'
     if run_pct < 60:
@@ -2666,9 +2664,8 @@ def build_defense_plan(formations):
                 else:
                     kind = autopilot_set_for(pct)
                     row.update({
-                        'set_text': AUTOPILOT_SETS[kind]['text'],
-                        'set_value': AUTOPILOT_SETS[kind]['value'],
-                        'set_label': AUTOPILOT_SETS[kind]['label'],
+                        'kind': kind,
+                        'set_label': AUTOPILOT_KINDS[kind],
                         'rush': pct,
                         'blitz': autopilot_blitz_for(pct),
                     })
@@ -2697,7 +2694,8 @@ def _extension_version():
 @app.route("/autopilot", methods=["GET"])
 @tool_required('scout')
 def autopilot_page():
-    return render_template("autopilot.html", extension_version=_extension_version())
+    return render_template("autopilot.html", extension_version=_extension_version(),
+                           defenses=AUTOPILOT_DEFENSES)
 
 
 @app.route("/api/autopilot/plan", methods=["POST"])

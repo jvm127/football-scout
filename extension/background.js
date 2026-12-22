@@ -213,8 +213,8 @@ async function pgFillPlaybook(plan) {
   const P = 'ctl00_ctl00_ctl00_Main_Main_Main_';
   const fire = (e) => ['focus', 'input', 'keyup', 'change', 'blur'].forEach((t) => e.dispatchEvent(new Event(t, { bubbles: true })));
   const setVal = (e, v) => { e.value = String(v); fire(e); if (window.jQuery) window.jQuery(e).trigger('change').trigger('keyup').trigger('blur'); };
-  const setSelect = (sel, text, value) => {
-    const o = [...sel.options].find((o) => o.text.trim() === text) || [...sel.options].find((o) => o.value === value);
+  const setSelect = (sel, text) => {
+    const o = [...sel.options].find((o) => o.text.trim() === text);
     if (!o) return false;
     setVal(sel, o.value);
     return true;
@@ -224,6 +224,25 @@ async function pgFillPlaybook(plan) {
   const tabs = { 1: 'firstDownTab', 2: 'secondDownTab', 3: 'thirdDownTab' };
   const log = [];
   const problems = [];
+
+  // Work out this coach's sets for the chosen defense. Option text is
+  // "<defense>" for the base set and "<defense>:<name>" for the others.
+  const anySelect = [...document.querySelectorAll('tr')].map((r) => r.querySelector('select')).find(Boolean);
+  if (!anySelect) return { log, problems: ['Could not find the Set (Manage) dropdowns on the playbook page.'] };
+  const opts = [...anySelect.options].map((o) => o.text.trim());
+  const defense = plan.defense;
+  const bases = opts.filter((t) => !t.includes(':'));
+  if (!opts.includes(defense)) return { log, problems: [`This playbook has no "${defense}" defense. Defenses it has: ${bases.join(', ')}`] };
+  const subs = opts.filter((t) => t.startsWith(defense + ':')).filter((t) => !/backup/i.test(t));
+  const name = (t) => t.slice(defense.length + 1);
+  const pick = (...tests) => { for (const test of tests) { const hit = subs.find((t) => test(name(t))); if (hit) return hit; } return null; };
+  const sets = {
+    base: defense,
+    pass: pick((n) => /pass/i.test(n) && !/only/i.test(n), (n) => /pass/i.test(n)) || defense,
+    blitz: pick((n) => /run/i.test(n) && /blitz/i.test(n), (n) => /blitz/i.test(n), (n) => /run/i.test(n)) || defense,
+  };
+  log.push(`Using your ${defense} sets: pass → "${sets.pass}", base → "${sets.base}", blitz → "${sets.blitz}"` +
+    (subs.length ? '' : ` (this defense has no extra sets, so everything uses "${defense}")`));
 
   const second = document.getElementById('secondDownTab');
   if (!second || second.offsetParent === null) {
@@ -254,17 +273,18 @@ async function pgFillPlaybook(plan) {
       const b = f.downs[d].find((x) => x.range === range);
       if (!b || b.skip) { log.push(`${ord[d]} ${f.wis_name} ${range}: no plays, left as is`); continue; }
       const c = [...r.querySelectorAll('input[type=text],select')];
+      const setText = sets[b.kind];
       for (const o of [0, 4]) {
-        if (!setSelect(c[o], b.set_text, b.set_value)) problems.push(`${ord[d]} ${f.wis_name} ${range}: no "${b.set_text}" option`);
+        if (!setSelect(c[o], setText)) problems.push(`${ord[d]} ${f.wis_name} ${range}: no "${setText}" option`);
         setVal(c[o + 1], b.rush);
         setVal(c[o + 2], b.blitz);
       }
-      log.push(`${ord[d]} ${f.wis_name} ${range}: run ${b.rush}% → ${b.set_label}, blitz ${b.blitz}%`);
+      log.push(`${ord[d]} ${f.wis_name} ${range}: run ${b.rush}% → ${setText}, blitz ${b.blitz}%`);
     }
     plan.formations.filter((f) => f.wis_name && !seen.has(f.wis_name)).forEach((f) => problems.push(`${ord[d]} down: no "${f.wis_name}" row on the playbook page`));
   }
   document.getElementById(tabs[1]).click();
-  return { log, problems };
+  return { log, problems, sets };
 }
 
 function pgClickSave() {
@@ -279,7 +299,7 @@ function pgSavedOk() {
 }
 
 // Re-reads every value after the save and compares it with the plan.
-async function pgVerifyPlaybook(plan) {
+async function pgVerifyPlaybook(plan, sets) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const P = 'ctl00_ctl00_ctl00_Main_Main_Main_';
   const norm = (x) => (x || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -308,7 +328,7 @@ async function pgVerifyPlaybook(plan) {
       for (const o of [0, 4]) {
         checked++;
         const setText = c[o].selectedOptions[0] ? c[o].selectedOptions[0].text.trim() : '';
-        if (setText !== b.set_text || c[o + 1].value !== String(b.rush) || c[o + 2].value !== String(b.blitz)) {
+        if (setText !== sets[b.kind] || c[o + 1].value !== String(b.rush) || c[o + 2].value !== String(b.blitz)) {
           bad.push(`${ord[d]} ${f.wis_name} ${range} (${o ? 'Inside Own' : 'Normal'}) shows ${setText} ${c[o + 1].value}/${c[o + 2].value}`);
         }
       }
@@ -417,7 +437,7 @@ async function apply(tabId, p, say) {
 
   say('Saved. Re-reading every value to double-check…');
   await focusTab(tabId);
-  const ver = await exec(tabId, pgVerifyPlaybook, [p.plan], 60000);
+  const ver = await exec(tabId, pgVerifyPlaybook, [p.plan, fill.sets], 60000);
   return { log: fill.log, verified: ver.checked, mismatches: ver.bad, playbookUrl: pb.href };
 }
 

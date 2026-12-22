@@ -154,6 +154,13 @@
         <input id="playbook" placeholder="Same as your team name" autocomplete="off"/>
         <span class="hint">Your custom playbook in Coaching → Playbooks → Defense.</span>
       </div>
+      <div class="field">
+        <label for="defense">Your defense</label>
+        <select id="defense">
+          {% for d in defenses %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+        </select>
+        <span class="hint">Autopilot uses your own pass, base and blitz sets for this defense.</span>
+      </div>
     </div>
     <div class="actions">
       <button class="btn" id="runBtn" disabled>Run Defensive Autopilot</button>
@@ -169,7 +176,8 @@
   <div class="card" id="planCard" style="display:none;">
     <h2>What gets set</h2>
     <p class="rules">
-      Normal and Inside Own get the same settings. Set (Manage): run under 40% → <b>34 Passing</b>, 40–59% → <b>34</b>, 60%+ → <b>34 Blitz</b> (3-4:Run + Blitz).
+      Normal and Inside Own get the same settings. Set (Manage), using your sets for the defense you picked: run under 40% → <b>pass set</b>, 40–59% → <b>base</b> (the plain defense), 60%+ → <b>blitz set</b>.
+      Autopilot reads the set names from your playbook: the pass set is the one with "pass" in its name; the blitz set prefers a "run + blitz" style set, then any blitz set, then a run set. A defense with no extra sets uses the base for everything. The progress log shows exactly which sets it used.
       Blitz: 39% or less → <b>0%</b>, 40–50% → <b>30%</b>, over 50% → <b>the run %</b>.
       Range distances: 1st down 6 / 10, 2nd down 5 / 10, 3rd down 4 / 9. 4th down and formations with fewer than 20 plays are left alone.
     </p>
@@ -180,11 +188,13 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const fields = ['world', 'division', 'team', 'opponent', 'playbook'];
+  const fields = ['world', 'division', 'team', 'opponent', 'playbook', 'defense'];
   const saved = JSON.parse(localStorage.getItem('wccAutopilot') || '{}');
   fields.forEach((f) => { if (saved[f]) $(f).value = saved[f]; });
 
   let extReady = false;
+  let tooOld = false;
+  const MIN_VERSION = '1.1.0';
   const LATEST = '{{ extension_version }}';
   const isOlder = (a, b) => {
     const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -207,7 +217,9 @@
         $('extUpdate').style.display = 'block';
         $('extPill').textContent = 'Update available'; $('extPill').className = 'pill no';
       }
-      $('runBtn').disabled = false;
+      tooOld = !d.version || isOlder(d.version, MIN_VERSION);
+      $('runBtn').disabled = tooOld;
+      if (tooOld) $('runStatus').textContent = 'Update the extension first (see Step 1). This version of Autopilot needs v' + MIN_VERSION + ' or newer.';
       return;
     }
     if (d.type === 'disconnected') {
@@ -258,9 +270,10 @@
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ORD = { 1: '1st', 2: '2nd', 3: '3rd' };
-  const KIND = { '34 Passing': 'pass', '34': 'base', '34 Blitz': 'blitz' };
+  const KIND_NAME = { pass: 'pass set', base: 'base', blitz: 'blitz set' };
 
   function renderPlan(plan) {
+    const DEF = $('defense').value;
     let html = '';
     plan.formations.forEach((f) => {
       html += `<div class="formation"><h3>${esc(f.wis_name || f.formation)}</h3>
@@ -272,7 +285,7 @@
             html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td><td class="muted" colspan="2">no plays: left as is</td></tr>`;
           } else {
             html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td>
-              <td><span class="set ${KIND[b.set_label]}">${esc(b.set_label)}</span><br><span class="muted">blitz ${b.blitz}%</span></td>
+              <td><span class="set ${b.kind}">${esc(DEF + ' ' + KIND_NAME[b.kind])}</span><br><span class="muted">blitz ${b.blitz}%</span></td>
               <td class="p">${b.run_pct}%<br><span class="muted" style="font-weight:400">${b.runs}/${b.total}</span></td></tr>`;
           }
         });
@@ -317,7 +330,7 @@
       const usable = plan.formations.filter((f) => f.wis_name);
       if (!usable.length) throw new Error('Nothing to set in the playbook.');
 
-      const res = await callExt('apply', { world: v.world, team: v.team, playbook: v.playbook, plan: { ranges: plan.ranges, formations: usable } });
+      const res = await callExt('apply', { world: v.world, team: v.team, playbook: v.playbook, plan: { defense: v.defense, ranges: plan.ranges, formations: usable } });
       res.log.forEach((line) => log(line));
       if (res.mismatches.length) {
         res.mismatches.forEach((m) => log('Mismatch: ' + m, 'err'));
@@ -329,7 +342,7 @@
       log(e.message, 'err');
       $('runStatus').textContent = 'Stopped. See the progress log.';
     } finally {
-      $('runBtn').disabled = !extReady;
+      $('runBtn').disabled = !extReady || tooOld;
     }
   });
 })();
