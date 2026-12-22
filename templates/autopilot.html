@@ -36,6 +36,9 @@
     .pill.no { background: rgba(245,158,11,.15); color: #fbbf24; }
     ol.steps { margin: 4px 0 0 18px; color: #cbd5e1; font-size: 14px; line-height: 1.8; }
     ol.steps code { background: #0f1117; border: 1px solid #2d3348; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+    .copyrow { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
+    .copyrow code { font-size: 14px !important; padding: 6px 10px !important; }
+    .btn.small { font-size: 13px; padding: 6px 14px; }
     .log { background: #0b0d12; border: 1px solid #2d3348; border-radius: 8px; padding: 14px 16px; font-size: 13px; line-height: 1.7; max-height: 300px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .log .err { color: #f87171; }
     .log .ok { color: #4ade80; }
@@ -79,10 +82,19 @@
       <p class="rules" style="margin-bottom:12px;">Autopilot needs a small Chrome extension so it can work in your own logged-in WhatIfSports and The Next Guess tabs. It only runs when you press the button on this page.</p>
       <a class="btn secondary" href="/autopilot/extension.zip">Download the extension{% if extension_version %} (v{{ extension_version }}){% endif %}</a>
       <ol class="steps" style="margin-top:14px;">
-        <li>Unzip the download. You get a folder called <code>wis-cheat-code-autopilot</code>.</li>
-        <li>In Chrome, open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right).</li>
-        <li>Click <b>Load unpacked</b> and pick that folder.</li>
-        <li>Come back here and reload this page.</li>
+        <li><b>Download</b> the extension with the button above.</li>
+        <li><b style="color:#fbbf24;">Unzip it first.</b> Chrome can't load the .zip file itself.
+          On a Mac, double-click the downloaded zip. On Windows, right-click it and choose <b>Extract All</b>.
+          You'll get a folder called <code>wis-cheat-code-autopilot</code>.</li>
+        <li>Open Chrome's extensions page: copy this address and paste it into Chrome's address bar, then press Enter.
+          <div class="copyrow">
+            <code id="extUrl">chrome://extensions</code>
+            <button type="button" class="btn secondary small" id="copyExtUrl">Copy</button>
+          </div>
+          <span class="hint">(Chrome doesn't let websites link straight to this page, so it has to be pasted.)</span></li>
+        <li>Turn on <b>Developer mode</b> (switch in the top right corner).</li>
+        <li>Click <b>Load unpacked</b> and choose the unzipped <code>wis-cheat-code-autopilot</code> <b>folder</b> (not the .zip).</li>
+        <li>Come back to this page and reload it. This box turns green when it's connected.</li>
       </ol>
     </div>
     <p id="extReady" class="rules" style="display:none;">Extension connected. <span id="extVer"></span></p>
@@ -172,6 +184,13 @@
     if (!p) return;
     if (d.type === 'progress') log(d.text);
     if (d.type === 'result') { delete pending[d.id]; d.ok ? p.resolve(d.data) : p.reject(new Error(d.error)); }
+  });
+  $('copyExtUrl').addEventListener('click', async () => {
+    const url = 'chrome://extensions';
+    try { await navigator.clipboard.writeText(url); }
+    catch (e) { const r = document.createRange(); r.selectNodeContents($('extUrl')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); }
+    $('copyExtUrl').textContent = 'Copied! Paste it in the address bar';
+    setTimeout(() => { $('copyExtUrl').textContent = 'Copy'; }, 3000);
   });
   window.postMessage({ source: 'wcc-page', type: 'ping' }, location.origin);
   setTimeout(() => { if (!extReady) { $('extPill').textContent = 'Not installed'; } }, 1500);
