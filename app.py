@@ -2629,7 +2629,12 @@ AUTOPILOT_DEFENSES = ['3-4', '4-3', '4-4', '5-2', 'Nickel', 'Dime']
 AUTOPILOT_DEFAULT_RULES = {
     'set': {'low_max': 39, 'mid_max': 59, 'low': 'pass', 'mid': 'base', 'high': 'blitz'},
     'blitz': {'low_max': 39, 'mid_max': 50, 'low': 0, 'mid': 30, 'high': 'run'},
+    # At run_min or more this blitz % and cover win over everything above.
+    'heavy': {'run_min': 90, 'blitz': 100, 'cover': 'Short'},
 }
+AUTOPILOT_COVERS = ('Short', 'Medium', 'Long')
+# Every row that isn't a heavy run row gets this cover, even rows with no plays.
+AUTOPILOT_NORMAL_COVER = 'Medium'
 
 
 def clean_autopilot_rules(raw):
@@ -2662,6 +2667,17 @@ def clean_autopilot_rules(raw):
             elif g[band] != 'run':
                 percent(g[band], "Blitz rules: the blitz %")
         rules[group] = g
+
+    given = raw.get('heavy') or {}
+    if not isinstance(given, dict):
+        raise ValueError("The rules were not readable.")
+    h = {**AUTOPILOT_DEFAULT_RULES['heavy'],
+         **{k: v for k, v in given.items() if k in AUTOPILOT_DEFAULT_RULES['heavy']}}
+    percent(h['run_min'], "Heavy run rule: the run %")
+    percent(h['blitz'], "Heavy run rule: the blitz %")
+    if h['cover'] not in AUTOPILOT_COVERS:
+        raise ValueError("Heavy run rule: pick Short, Medium or Long for the cover.")
+    rules['heavy'] = h
     return rules
 
 
@@ -2699,11 +2715,15 @@ def build_defense_plan(formations, rules=None):
                 else:
                     kind = autopilot_pick(rules['set'], pct)
                     blitz = autopilot_pick(rules['blitz'], pct)
+                    cover = AUTOPILOT_NORMAL_COVER
+                    if pct >= rules['heavy']['run_min']:
+                        blitz, cover = rules['heavy']['blitz'], rules['heavy']['cover']
                     row.update({
                         'kind': kind,
                         'set_label': AUTOPILOT_KINDS[kind],
                         'rush': pct,
                         'blitz': pct if blitz == 'run' else blitz,
+                        'cover': cover,
                     })
                 rows.append(row)
             downs[str(down)] = rows
@@ -2712,7 +2732,7 @@ def build_defense_plan(formations, rules=None):
             'play_count': fdata['play_count'], 'downs': downs,
         })
     ranges = {str(d): {'medium': DOWN_THRESHOLDS[d][0], 'long': DOWN_THRESHOLDS[d][1]} for d in (1, 2, 3, 4)}
-    return {'formations': plan, 'ranges': ranges}
+    return {'formations': plan, 'ranges': ranges, 'normal_cover': AUTOPILOT_NORMAL_COVER}
 
 
 EXTENSION_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extension')

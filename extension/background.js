@@ -268,18 +268,24 @@ async function pgFillPlaybook(plan) {
       if (!first.querySelector('select,input') && n && !/^(Long|Medium|Short)$/.test(n)) form = n;
       const range = [...r.cells].map((c) => c.textContent.trim()).find((t) => /^(Long|Medium|Short)$/.test(t));
       const f = plan.formations.find((f) => f.wis_name && norm(f.wis_name) === norm(form));
-      if (!f || !range) continue;
-      seen.add(f.wis_name);
-      const b = f.downs[d].find((x) => x.range === range);
-      if (!b || b.skip) { log.push(`${ord[d]} ${f.wis_name} ${range}: no plays, left as is`); continue; }
+      if (!range) continue;
       const c = [...r.querySelectorAll('input[type=text],select')];
+      const b = f && f.downs[d].find((x) => x.range === range);
+      // Cover is set on every row, so last week's Short never lingers.
+      const cover = b && !b.skip ? b.cover : plan.normal_cover;
+      for (const o of [0, 4]) {
+        if (!setSelect(c[o + 3], cover)) problems.push(`${ord[d]} ${form} ${range}: no "${cover}" cover option`);
+      }
+      if (!f) continue;
+      seen.add(f.wis_name);
+      if (!b || b.skip) { log.push(`${ord[d]} ${f.wis_name} ${range}: no plays, left as is (cover ${cover})`); continue; }
       const setText = sets[b.kind];
       for (const o of [0, 4]) {
         if (!setSelect(c[o], setText)) problems.push(`${ord[d]} ${f.wis_name} ${range}: no "${setText}" option`);
         setVal(c[o + 1], b.rush);
         setVal(c[o + 2], b.blitz);
       }
-      log.push(`${ord[d]} ${f.wis_name} ${range}: run ${b.rush}% → ${setText}, blitz ${b.blitz}%`);
+      log.push(`${ord[d]} ${f.wis_name} ${range}: run ${b.rush}% → ${setText}, blitz ${b.blitz}%, cover ${cover}`);
     }
     plan.formations.filter((f) => f.wis_name && !seen.has(f.wis_name)).forEach((f) => problems.push(`${ord[d]} down: no "${f.wis_name}" row on the playbook page`));
   }
@@ -321,10 +327,15 @@ async function pgVerifyPlaybook(plan, sets) {
       if (!first.querySelector('select,input') && n && !/^(Long|Medium|Short)$/.test(n)) form = n;
       const range = [...r.cells].map((c) => c.textContent.trim()).find((t) => /^(Long|Medium|Short)$/.test(t));
       const f = plan.formations.find((f) => f.wis_name && norm(f.wis_name) === norm(form));
-      if (!f || !range) continue;
-      const b = f.downs[d].find((x) => x.range === range);
-      if (!b || b.skip) continue;
+      if (!range) continue;
       const c = [...r.querySelectorAll('input[type=text],select')];
+      const b = f && f.downs[d].find((x) => x.range === range);
+      const cover = b && !b.skip ? b.cover : plan.normal_cover;
+      for (const o of [0, 4]) {
+        const got = c[o + 3].selectedOptions[0] ? c[o + 3].selectedOptions[0].text.trim() : '';
+        if (got !== cover) bad.push(`${ord[d]} ${form} ${range} (${o ? 'Inside Own' : 'Normal'}) cover shows ${got}, not ${cover}`);
+      }
+      if (!b || b.skip) continue;
       for (const o of [0, 4]) {
         checked++;
         const setText = c[o].selectedOptions[0] ? c[o].selectedOptions[0].text.trim() : '';

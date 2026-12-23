@@ -204,6 +204,19 @@
         </div>
         {% endfor %}
       </div>
+      <div class="rulebox">
+        <h3>Heavy run</h3>
+        <span class="hint">When they almost always run, this overrides the Blitz % rules above and sets the Cover.</span>
+        <div class="rulerow">
+          <span>Run <input type="number" min="0" max="100" step="1" id="heavy_run_min" aria-label="Heavy run rule: run % or higher"/> % or higher</span>
+          <span>Blitz <input type="number" min="0" max="100" step="1" id="heavy_blitz" aria-label="Heavy run rule: blitz %"/> %</span>
+          <span>Cover <select id="heavy_cover" aria-label="Heavy run rule: cover"><option>Short</option><option>Medium</option><option>Long</option></select></span>
+        </div>
+        <div class="rulerow">
+          <span>Anything lower</span>
+          <span>Cover is always <b>Medium</b></span>
+        </div>
+      </div>
     </div>
     <p class="rule-err" id="ruleErr" style="display:none;"></p>
     <div class="actions">
@@ -223,7 +236,7 @@
     <p class="rules">
       Normal and Inside Own get the same settings. <span id="rulesUsed"></span>
       Autopilot reads the set names from your playbook: the pass set is the one with "pass" in its name; the blitz set prefers a "run + blitz" style set, then any blitz set, then a run set. A defense with no extra sets uses the base for everything. The progress log shows exactly which sets it used.
-      Range distances: 1st down 6 / 10, 2nd down 5 / 10, 3rd down 4 / 9, 4th down 3 / 8. Formations with fewer than 20 plays, and any down and distance with no plays, are left alone.
+      Range distances: 1st down 6 / 10, 2nd down 5 / 10, 3rd down 4 / 9, 4th down 3 / 8. Formations with fewer than 20 plays, and any down and distance with no plays, are left alone except for Cover, which goes to Medium.
     </p>
     <div id="plan"></div>
   </div>
@@ -238,7 +251,7 @@
 
   let extReady = false;
   let tooOld = false;
-  const MIN_VERSION = '1.2.0';
+  const MIN_VERSION = '1.3.0';
   const LATEST = '{{ extension_version }}';
   const isOlder = (a, b) => {
     const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -253,6 +266,8 @@
   const wholePct = (el) => /^\d{1,3}$/.test(el.value.trim()) && Number(el.value) <= 100 ? Number(el.value) : null;
 
   function showRules(r) {
+    const heavy = Object.assign({}, DEFAULT_RULES.heavy, r.heavy);  // rules saved before 1.3.0 have none
+    Object.keys(DEFAULT_RULES.heavy).forEach((k) => { $('heavy_' + k).value = heavy[k]; });
     ['set', 'blitz'].forEach((g) => { $(g + '_low_max').value = r[g].low_max; $(g + '_mid_max').value = r[g].mid_max; });
     BANDS.forEach((b) => {
       $('set_' + b).value = r.set[b];
@@ -277,10 +292,13 @@
         rules.blitz[b] = v;
       }
     }
+    const runMin = wholePct($('heavy_run_min')), heavyBlitz = wholePct($('heavy_blitz'));
+    if (runMin === null || heavyBlitz === null) return { error: 'Heavy run rule: the run % and blitz % must be whole numbers from 0 to 100.' };
+    rules.heavy = { run_min: runMin, blitz: heavyBlitz, cover: $('heavy_cover').value };
     return { rules };
   }
 
-  const isDefault = (r) => ['set', 'blitz'].every((g) => Object.keys(DEFAULT_RULES[g]).every((k) => r[g][k] === DEFAULT_RULES[g][k]));
+  const isDefault = (r) => ['set', 'blitz', 'heavy'].every((g) => Object.keys(DEFAULT_RULES[g]).every((k) => r[g][k] === DEFAULT_RULES[g][k]));
 
   function refreshRules() {
     ['set', 'blitz'].forEach((g) => {
@@ -307,7 +325,8 @@
       if (g.mid_max < 100) parts.push(['high', g.mid_max + 1, 100]);
       return parts.map(([b, a, z]) => `${a}–${z}% run → <b>${name(g[b])}</b>`).join(', ');
     };
-    return `Set (Manage): ${line(r.set, (v) => setName[v])}. Blitz: ${line(r.blitz, (v) => v === 'run' ? 'same as the run %' : v + '%')}.`;
+    return `Set (Manage): ${line(r.set, (v) => setName[v])}. Blitz: ${line(r.blitz, (v) => v === 'run' ? 'same as the run %' : v + '%')}. ` +
+      `Heavy run (${r.heavy.run_min}%+): <b>${r.heavy.blitz}% blitz</b>, cover <b>${r.heavy.cover}</b>. Everything else: cover <b>Medium</b>.`;
   }
 
   showRules(DEFAULT_RULES);
@@ -398,10 +417,10 @@
         html += `<div class="down"><div class="dh">${ORD[d]} Down</div><table>`;
         f.downs[d].forEach((b) => {
           if (b.skip) {
-            html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td><td class="muted" colspan="2">no plays: left as is</td></tr>`;
+            html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td><td class="muted" colspan="2">no plays: left as is (cover Medium)</td></tr>`;
           } else {
             html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td>
-              <td><span class="set ${b.kind}">${esc(DEF + ' ' + KIND_NAME[b.kind])}</span><br><span class="muted">blitz ${b.blitz}%</span></td>
+              <td><span class="set ${b.kind}">${esc(DEF + ' ' + KIND_NAME[b.kind])}</span><br><span class="muted">blitz ${b.blitz}% · cover ${esc(b.cover)}</span></td>
               <td class="p">${b.run_pct}%<br><span class="muted" style="font-weight:400">${b.runs}/${b.total}</span></td></tr>`;
           }
         });
@@ -450,7 +469,7 @@
       const usable = plan.formations.filter((f) => f.wis_name);
       if (!usable.length) throw new Error('Nothing to set in the playbook.');
 
-      const res = await callExt('apply', { world: v.world, team: v.team, playbook: v.playbook, plan: { defense: v.defense, ranges: plan.ranges, formations: usable } });
+      const res = await callExt('apply', { world: v.world, team: v.team, playbook: v.playbook, plan: { defense: v.defense, ranges: plan.ranges, normal_cover: plan.normal_cover, formations: usable } });
       res.log.forEach((line) => log(line));
       if (res.mismatches.length) {
         res.mismatches.forEach((m) => log('Mismatch: ' + m, 'err'));
