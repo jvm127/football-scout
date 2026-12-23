@@ -2622,22 +2622,56 @@ AUTOPILOT_KINDS = {'pass': 'Pass set', 'base': 'Base', 'blitz': 'Blitz set'}
 AUTOPILOT_DEFENSES = ['3-4', '4-3', '4-4', '5-2', 'Nickel', 'Dime']
 
 
-def autopilot_set_for(run_pct):
-    """0-39% run → pass set, 40-59% → base, 60%+ → blitz set."""
-    if run_pct < 40:
-        return 'pass'
-    if run_pct < 60:
-        return 'base'
-    return 'blitz'
+# Default rules. The page can send its own copy to override any of them.
+# Each group splits run % into three bands: 0..low_max, low_max+1..mid_max, and
+# everything above. "set" picks the kind of set; "blitz" picks the blitz %,
+# where 'run' means "same as the run %".
+AUTOPILOT_DEFAULT_RULES = {
+    'set': {'low_max': 39, 'mid_max': 59, 'low': 'pass', 'mid': 'base', 'high': 'blitz'},
+    'blitz': {'low_max': 39, 'mid_max': 50, 'low': 0, 'mid': 30, 'high': 'run'},
+}
 
 
-def autopilot_blitz_for(run_pct):
-    """39% or less → 0, 40-50% → 30, over 50% → same as the run %."""
-    if run_pct <= 39:
-        return 0
-    if run_pct <= 50:
-        return 30
-    return run_pct
+def clean_autopilot_rules(raw):
+    """Fill gaps with the defaults and reject bad values (raises ValueError)."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError("The rules were not readable.")
+
+    def percent(value, what):
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
+            raise ValueError(f"{what} must be a whole number from 0 to 100.")
+        return value
+
+    rules = {}
+    for group, title in (('set', 'Set'), ('blitz', 'Blitz')):
+        given = raw.get(group) or {}
+        if not isinstance(given, dict):
+            raise ValueError("The rules were not readable.")
+        g = {**AUTOPILOT_DEFAULT_RULES[group],
+             **{k: v for k, v in given.items() if k in AUTOPILOT_DEFAULT_RULES[group]}}
+        percent(g['low_max'], f"{title} rules: the first run % cutoff")
+        percent(g['mid_max'], f"{title} rules: the second run % cutoff")
+        if g['low_max'] >= g['mid_max']:
+            raise ValueError(f"{title} rules: the second run % cutoff must be higher than the first.")
+        for band in ('low', 'mid', 'high'):
+            if group == 'set':
+                if not isinstance(g[band], str) or g[band] not in AUTOPILOT_KINDS:
+                    raise ValueError("Set rules: pick the pass set, base or blitz set.")
+            elif g[band] != 'run':
+                percent(g[band], "Blitz rules: the blitz %")
+        rules[group] = g
+    return rules
+
+
+def autopilot_pick(group, run_pct):
+    """The value one rule group gives for a run %."""
+    if run_pct <= group['low_max']:
+        return group['low']
+    if run_pct <= group['mid_max']:
+        return group['mid']
+    return group['high']
 
 
 def wis_formation_name(name):
@@ -2645,13 +2679,14 @@ def wis_formation_name(name):
     return WIS_FORMATION_NAMES.get(key)
 
 
-def build_defense_plan(formations):
+def build_defense_plan(formations, rules=None):
     """formations: the dict _analyze_rows returns. Returns a JSON-able plan."""
+    rules = rules or AUTOPILOT_DEFAULT_RULES
     plan = []
     for fname, fdata in formations.items():
         wis_name = wis_formation_name(fname)
         downs = {}
-        for down in (1, 2, 3):
+        for down in (1, 2, 3, 4):
             rows = []
             for b in fdata['results'][down]:
                 pct = b['run_pct']
@@ -2662,12 +2697,13 @@ def build_defense_plan(formations):
                 if pct is None:
                     row['skip'] = True  # no plays — leave the WIS row as it is
                 else:
-                    kind = autopilot_set_for(pct)
+                    kind = autopilot_pick(rules['set'], pct)
+                    blitz = autopilot_pick(rules['blitz'], pct)
                     row.update({
                         'kind': kind,
                         'set_label': AUTOPILOT_KINDS[kind],
                         'rush': pct,
-                        'blitz': autopilot_blitz_for(pct),
+                        'blitz': pct if blitz == 'run' else blitz,
                     })
                 rows.append(row)
             downs[str(down)] = rows
@@ -2675,7 +2711,7 @@ def build_defense_plan(formations):
             'formation': fname, 'wis_name': wis_name,
             'play_count': fdata['play_count'], 'downs': downs,
         })
-    ranges = {str(d): {'medium': DOWN_THRESHOLDS[d][0], 'long': DOWN_THRESHOLDS[d][1]} for d in (1, 2, 3)}
+    ranges = {str(d): {'medium': DOWN_THRESHOLDS[d][0], 'long': DOWN_THRESHOLDS[d][1]} for d in (1, 2, 3, 4)}
     return {'formations': plan, 'ranges': ranges}
 
 
@@ -2695,7 +2731,8 @@ def _extension_version():
 @tool_required('scout')
 def autopilot_page():
     return render_template("autopilot.html", extension_version=_extension_version(),
-                           defenses=AUTOPILOT_DEFENSES)
+                           defenses=AUTOPILOT_DEFENSES,
+                           default_rules=AUTOPILOT_DEFAULT_RULES)
 
 
 @app.route("/api/autopilot/plan", methods=["POST"])
@@ -2707,12 +2744,16 @@ def autopilot_plan():
     if not team or not csv_text:
         return jsonify(error="Need the opponent name and the play-by-play CSV."), 400
     try:
+        rules = clean_autopilot_rules(data.get('rules'))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    try:
         total_plays, _results, formations, all_names = analyze_text(team, csv_text.lstrip('\ufeff'))
     except Exception as e:
         return jsonify(error=f"Could not read the CSV: {e}"), 400
     if total_plays == 0:
         return jsonify(error=f"No plays found for '{team}' in the CSV."), 400
-    out = build_defense_plan(formations)
+    out = build_defense_plan(formations, rules)
     out.update({'team': team, 'total_plays': total_plays, 'all_formations': all_names})
     return jsonify(out)
 

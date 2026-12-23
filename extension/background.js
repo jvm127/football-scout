@@ -207,7 +207,7 @@ function pgEditorReady() {
   return !!(document.getElementById('firstDownTab') && document.getElementById('ctl00_ctl00_ctl00_Main_Main_Main_MedTextBox'));
 }
 
-// Fills downs 1-3 of the open defensive playbook. Returns a log.
+// Fills downs 1-4 of the open defensive playbook. Returns a log.
 async function pgFillPlaybook(plan) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const P = 'ctl00_ctl00_ctl00_Main_Main_Main_';
@@ -220,8 +220,8 @@ async function pgFillPlaybook(plan) {
     return true;
   };
   const norm = (x) => (x || '').toLowerCase().replace(/[^a-z]/g, '');
-  const ord = { 1: '1st', 2: '2nd', 3: '3rd' };
-  const tabs = { 1: 'firstDownTab', 2: 'secondDownTab', 3: 'thirdDownTab' };
+  const ord = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' };
+  const tabs = { 1: 'firstDownTab', 2: 'secondDownTab', 3: 'thirdDownTab', 4: 'fourthDownTab' };
   const log = [];
   const problems = [];
 
@@ -250,7 +250,7 @@ async function pgFillPlaybook(plan) {
     if (per) { per.click(); await wait(800); }
   }
 
-  for (const d of [1, 2, 3]) {
+  for (const d of [1, 2, 3, 4]) {
     document.getElementById(tabs[d]).click();
     await wait(700);
     const heading = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && /Specify the Range Distances for/.test(e.textContent));
@@ -303,11 +303,11 @@ async function pgVerifyPlaybook(plan, sets) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const P = 'ctl00_ctl00_ctl00_Main_Main_Main_';
   const norm = (x) => (x || '').toLowerCase().replace(/[^a-z]/g, '');
-  const ord = { 1: '1st', 2: '2nd', 3: '3rd' };
-  const tabs = { 1: 'firstDownTab', 2: 'secondDownTab', 3: 'thirdDownTab' };
+  const ord = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' };
+  const tabs = { 1: 'firstDownTab', 2: 'secondDownTab', 3: 'thirdDownTab', 4: 'fourthDownTab' };
   const bad = [];
   let checked = 0;
-  for (const d of [1, 2, 3]) {
+  for (const d of [1, 2, 3, 4]) {
     document.getElementById(tabs[d]).click();
     await wait(600);
     const med = document.getElementById(P + 'MedTextBox').value;
@@ -423,7 +423,7 @@ async function apply(tabId, p, say) {
   await goto(tabId, pb.href);
   await waitFor(tabId, pgEditorReady, [], 20000, 'the playbook editor');
 
-  say('Filling in 1st, 2nd and 3rd down…');
+  say('Filling in 1st, 2nd, 3rd and 4th down…');
   await focusTab(tabId);
   const fill = await exec(tabId, pgFillPlaybook, [p.plan], 60000);
   if (fill.problems.length) throw new Error('Stopped before saving: ' + fill.problems.join(' | '));

@@ -49,7 +49,7 @@
     .formation { margin-top: 26px; }
     .formation h3 { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
     .formation .meta { font-size: 13px; color: #64748b; margin-bottom: 12px; }
-    .downs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .downs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
     @media (max-width: 760px) { .downs { grid-template-columns: 1fr; } }
     .down { background: #161924; border: 1px solid #2d3348; border-radius: 10px; overflow: hidden; }
     .down .dh { background: #232838; padding: 9px 14px; font-weight: 700; font-size: 13px; }
@@ -60,6 +60,15 @@
     .down .set { font-weight: 600; }
     .set.pass { color: #60a5fa; } .set.base { color: #e2e8f0; } .set.blitz { color: #f472b6; }
     .muted { color: #64748b; }
+    .rulegrid { display: grid; gap: 14px; margin-top: 16px; }
+    .rulebox { background: #161924; border: 1px solid #2d3348; border-radius: 10px; padding: 16px 18px; }
+    .rulebox h3 { font-size: 15px; font-weight: 700; margin-bottom: 2px; }
+    .rulebox .hint { display: block; margin-bottom: 10px; }
+    .rulerow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid #232838; font-size: 14px; flex-wrap: wrap; }
+    .rulerow > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .rulerow input { width: 62px; padding: 7px 8px; text-align: center; }
+    .rulerow select { padding: 7px 8px; }
+    .rule-err { color: #f87171; font-size: 13px; margin-top: 12px; }
   </style>
 </head>
 <body>
@@ -76,7 +85,7 @@
   </header>
 
   <h1>Defensive Autopilot</h1>
-  <p class="sub">Enter your team and this week's opponent. Autopilot pulls the opponent's last 7 regular-season games from The Next Guess, runs the defensive breakdown, and fills in your WhatIfSports defensive playbook for 1st, 2nd and 3rd down. Then it saves the playbook. Stay logged in to WhatIfSports. It works in a tab next to this one; don't click around in that tab while it runs, and it brings you back here when it's done (about a minute). It doesn't download a file or open Defensive Game Planning. It sends the CSV straight to the same analyzer, and you can download the CSV from the progress log afterwards.</p>
+  <p class="sub">Enter your team and this week's opponent. Autopilot pulls the opponent's last 7 regular-season games from The Next Guess, runs the defensive breakdown, and fills in your WhatIfSports defensive playbook for 1st, 2nd, 3rd and 4th down. Then it saves the playbook. Stay logged in to WhatIfSports. It works in a tab next to this one; don't click around in that tab while it runs, and it brings you back here when it's done (about a minute). It doesn't download a file or open Defensive Game Planning. It sends the CSV straight to the same analyzer, and you can download the CSV from the progress log afterwards.</p>
 
   <div class="card" id="extCard">
     <h2>Step 1 · Chrome extension <span id="extPill" class="pill no">Checking…</span></h2>
@@ -162,8 +171,44 @@
         <span class="hint">Autopilot uses your own pass, base and blitz sets for this defense.</span>
       </div>
     </div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3 · Your rules <span id="rulesPill" class="pill ok">Defaults</span></h2>
+    <p class="rules">These decide what gets set from the opponent's run %. Leave them alone to use the defaults, or change any number. Your changes are remembered in this browser.</p>
+    <div class="rulegrid">
+      <div class="rulebox">
+        <h3>Set (Manage)</h3>
+        <span class="hint">Which of your sets to use.</span>
+        {% for band in ['low', 'mid', 'high'] %}
+        <div class="rulerow">
+          <span>Run <b><b id="set_{{ band }}_from"></b>%</b> to {% if band == 'high' %}<b>100%</b>{% else %}<input type="number" min="0" max="100" step="1" id="set_{{ band }}_max" aria-label="Set rules: {{ 'first' if band == 'low' else 'second' }} run % cutoff"/> %{% endif %}</span>
+          <select id="set_{{ band }}" aria-label="Set rules: set for the {{ band }} run % band">
+            <option value="pass">Pass set</option><option value="base">Base</option><option value="blitz">Blitz set</option>
+          </select>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="rulebox">
+        <h3>Blitz %</h3>
+        <span class="hint">How often to blitz.</span>
+        {% for band in ['low', 'mid', 'high'] %}
+        <div class="rulerow">
+          <span>Run <b><b id="blitz_{{ band }}_from"></b>%</b> to {% if band == 'high' %}<b>100%</b>{% else %}<input type="number" min="0" max="100" step="1" id="blitz_{{ band }}_max" aria-label="Blitz rules: {{ 'first' if band == 'low' else 'second' }} run % cutoff"/> %{% endif %}</span>
+          <span>
+            <select id="blitz_{{ band }}_mode" aria-label="Blitz rules: how to blitz in the {{ band }} run % band">
+              <option value="fixed">Blitz</option><option value="run">Same as run %</option>
+            </select>
+            <span id="blitz_{{ band }}_wrap"><input type="number" min="0" max="100" step="1" id="blitz_{{ band }}" aria-label="Blitz rules: blitz % for the {{ band }} run % band"/> %</span>
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <p class="rule-err" id="ruleErr" style="display:none;"></p>
     <div class="actions">
       <button class="btn" id="runBtn" disabled>Run Defensive Autopilot</button>
+      <button type="button" class="btn secondary small" id="resetRules">Reset to defaults</button>
       <span class="status" id="runStatus"></span>
     </div>
   </div>
@@ -176,10 +221,9 @@
   <div class="card" id="planCard" style="display:none;">
     <h2>What gets set</h2>
     <p class="rules">
-      Normal and Inside Own get the same settings. Set (Manage), using your sets for the defense you picked: run under 40% → <b>pass set</b>, 40–59% → <b>base</b> (the plain defense), 60%+ → <b>blitz set</b>.
+      Normal and Inside Own get the same settings. <span id="rulesUsed"></span>
       Autopilot reads the set names from your playbook: the pass set is the one with "pass" in its name; the blitz set prefers a "run + blitz" style set, then any blitz set, then a run set. A defense with no extra sets uses the base for everything. The progress log shows exactly which sets it used.
-      Blitz: 39% or less → <b>0%</b>, 40–50% → <b>30%</b>, over 50% → <b>the run %</b>.
-      Range distances: 1st down 6 / 10, 2nd down 5 / 10, 3rd down 4 / 9. 4th down and formations with fewer than 20 plays are left alone.
+      Range distances: 1st down 6 / 10, 2nd down 5 / 10, 3rd down 4 / 9, 4th down 3 / 8. Formations with fewer than 20 plays, and any down and distance with no plays, are left alone.
     </p>
     <div id="plan"></div>
   </div>
@@ -194,7 +238,7 @@
 
   let extReady = false;
   let tooOld = false;
-  const MIN_VERSION = '1.1.0';
+  const MIN_VERSION = '1.2.0';
   const LATEST = '{{ extension_version }}';
   const isOlder = (a, b) => {
     const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -202,6 +246,78 @@
     return false;
   };
   const pending = {};
+
+  // ── Rules (Step 3) ──
+  const DEFAULT_RULES = {{ default_rules | tojson }};
+  const BANDS = ['low', 'mid', 'high'];
+  const wholePct = (el) => /^\d{1,3}$/.test(el.value.trim()) && Number(el.value) <= 100 ? Number(el.value) : null;
+
+  function showRules(r) {
+    ['set', 'blitz'].forEach((g) => { $(g + '_low_max').value = r[g].low_max; $(g + '_mid_max').value = r[g].mid_max; });
+    BANDS.forEach((b) => {
+      $('set_' + b).value = r.set[b];
+      const same = r.blitz[b] === 'run';
+      $('blitz_' + b + '_mode').value = same ? 'run' : 'fixed';
+      $('blitz_' + b).value = same ? '' : r.blitz[b];
+    });
+  }
+
+  // Reads the form. Returns { rules } or { error }.
+  function readRules() {
+    const rules = {};
+    for (const [g, title] of [['set', 'Set'], ['blitz', 'Blitz']]) {
+      const low = wholePct($(g + '_low_max')), mid = wholePct($(g + '_mid_max'));
+      if (low === null || mid === null) return { error: title + ' rules: each run % must be a whole number from 0 to 100.' };
+      if (low >= mid) return { error: title + ' rules: the second run % must be higher than the first.' };
+      rules[g] = { low_max: low, mid_max: mid };
+      for (const b of BANDS) {
+        if (g === 'set') { rules.set[b] = $('set_' + b).value; continue; }
+        const v = $('blitz_' + b + '_mode').value === 'run' ? 'run' : wholePct($('blitz_' + b));
+        if (v === null) return { error: 'Blitz rules: each blitz % must be a whole number from 0 to 100.' };
+        rules.blitz[b] = v;
+      }
+    }
+    return { rules };
+  }
+
+  const isDefault = (r) => ['set', 'blitz'].every((g) => Object.keys(DEFAULT_RULES[g]).every((k) => r[g][k] === DEFAULT_RULES[g][k]));
+
+  function refreshRules() {
+    ['set', 'blitz'].forEach((g) => {
+      const next = (el) => { const n = wholePct(el); return n === null ? '?' : Math.min(n + 1, 100); };
+      $(g + '_low_from').textContent = 0;
+      $(g + '_mid_from').textContent = next($(g + '_low_max'));
+      $(g + '_high_from').textContent = next($(g + '_mid_max'));
+    });
+    BANDS.forEach((b) => { $('blitz_' + b + '_wrap').style.display = $('blitz_' + b + '_mode').value === 'run' ? 'none' : ''; });
+    const got = readRules();
+    $('ruleErr').textContent = got.error || '';
+    $('ruleErr').style.display = got.error ? 'block' : 'none';
+    const def = !got.error && isDefault(got.rules);
+    $('rulesPill').textContent = got.error ? 'Needs fixing' : def ? 'Defaults' : 'Custom';
+    $('rulesPill').className = 'pill ' + (def ? 'ok' : 'no');
+    if (got.rules) localStorage.setItem('wccAutopilotRules', JSON.stringify(got.rules));
+    return got;
+  }
+
+  function describeRules(r) {
+    const setName = { pass: 'pass set', base: 'base', blitz: 'blitz set' };
+    const line = (g, name) => {
+      const parts = [['low', 0, g.low_max], ['mid', g.low_max + 1, g.mid_max]];
+      if (g.mid_max < 100) parts.push(['high', g.mid_max + 1, 100]);
+      return parts.map(([b, a, z]) => `${a}–${z}% run → <b>${name(g[b])}</b>`).join(', ');
+    };
+    return `Set (Manage): ${line(r.set, (v) => setName[v])}. Blitz: ${line(r.blitz, (v) => v === 'run' ? 'same as the run %' : v + '%')}.`;
+  }
+
+  showRules(DEFAULT_RULES);
+  try {
+    const mine = JSON.parse(localStorage.getItem('wccAutopilotRules') || 'null');
+    if (mine) { showRules(mine); if (readRules().error) showRules(DEFAULT_RULES); }
+  } catch (e) { showRules(DEFAULT_RULES); }
+  document.querySelectorAll('.rulegrid input, .rulegrid select').forEach((el) => el.addEventListener('input', refreshRules));
+  $('resetRules').addEventListener('click', () => { showRules(DEFAULT_RULES); refreshRules(); });
+  refreshRules();
 
   window.addEventListener('message', (ev) => {
     if (ev.source !== window) return;
@@ -269,7 +385,7 @@
   }
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const ORD = { 1: '1st', 2: '2nd', 3: '3rd' };
+  const ORD = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' };
   const KIND_NAME = { pass: 'pass set', base: 'base', blitz: 'blitz set' };
 
   function renderPlan(plan) {
@@ -278,7 +394,7 @@
     plan.formations.forEach((f) => {
       html += `<div class="formation"><h3>${esc(f.wis_name || f.formation)}</h3>
         <div class="meta">${esc(f.formation)} · ${f.play_count} plays${f.wis_name ? '' : ' · <span style="color:#f87171">no matching WIS row, skipped</span>'}</div><div class="downs">`;
-      [1, 2, 3].forEach((d) => {
+      [1, 2, 3, 4].forEach((d) => {
         html += `<div class="down"><div class="dh">${ORD[d]} Down</div><table>`;
         f.downs[d].forEach((b) => {
           if (b.skip) {
@@ -303,6 +419,9 @@
     fields.forEach((f) => { v[f] = $(f).value.trim(); });
     if (!v.team || !v.opponent) { $('runStatus').textContent = 'Enter your team and the opponent.'; return; }
     if (!v.playbook) v.playbook = v.team;
+    const ruleCheck = refreshRules();
+    if (ruleCheck.error) { $('runStatus').textContent = 'Fix your rules first (Step 3).'; return; }
+    const rules = ruleCheck.rules;
     localStorage.setItem('wccAutopilot', JSON.stringify(Object.assign({}, v, { playbook: $('playbook').value.trim() })));
 
     $('runBtn').disabled = true;
@@ -321,11 +440,12 @@
       log('Analyzing ' + got.offense + "'s plays…");
       const r = await fetch('/api/autopilot/plan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-        body: JSON.stringify({ team: got.offense, csv: got.csv }),
+        body: JSON.stringify({ team: got.offense, csv: got.csv, rules }),
       });
       const plan = await r.json();
       if (!r.ok) throw new Error(plan.error || ('Analysis failed (' + r.status + ')'));
       log(`${plan.total_plays} plays analyzed. Formations with 20+ plays: ${plan.formations.map((f) => f.formation).join(', ') || 'none'}.`);
+      $('rulesUsed').innerHTML = describeRules(rules);
       renderPlan(plan);
       const usable = plan.formations.filter((f) => f.wis_name);
       if (!usable.length) throw new Error('Nothing to set in the playbook.');
