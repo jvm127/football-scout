@@ -390,8 +390,10 @@ async function collect(tabId, p, say) {
   say(`Opening ${school.name} on GDAnalyst → Games…`);
   await goto(tabId, `${TNG}${divPath}/${school.wisid}`);
   await waitFor(tabId, pgTngOpenGames, [], 45000, 'the Games list');
-  const sel = await waitFor(tabId, pgTngSelectGames, [GAMES_TO_ANALYZE], 30000, 'the games list');
+  const wantGames = Math.max(1, Math.min(16, parseInt(p.games, 10) || GAMES_TO_ANALYZE));
+  const sel = await waitFor(tabId, pgTngSelectGames, [wantGames], 30000, 'the games list');
   if (!sel.games.length) throw new Error(`${school.name} has not played a regular-season game yet.`);
+  if (sel.games.length < wantGames) say(`${school.name} has only played ${sel.games.length} regular-season game${sel.games.length === 1 ? '' : 's'}, so using all of them.`);
   await sleep(400);
   const count = await exec(tabId, pgTngCountSelected, []);
   if (count !== sel.games.length) throw new Error(`Selected ${count} games but expected ${sel.games.length}.`);

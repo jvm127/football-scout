@@ -85,7 +85,7 @@
   </header>
 
   <h1>Defensive Autopilot</h1>
-  <p class="sub">Enter your team and this week's opponent. Autopilot pulls the opponent's last 7 regular-season games from The Next Guess, runs the defensive breakdown, and fills in your WhatIfSports defensive playbook for 1st, 2nd, 3rd and 4th down. Then it saves the playbook. Stay logged in to WhatIfSports. It works in a tab next to this one; don't click around in that tab while it runs, and it brings you back here when it's done (about a minute). It doesn't download a file or open Defensive Game Planning. It sends the CSV straight to the same analyzer, and you can download the CSV from the progress log afterwards.</p>
+  <p class="sub">Enter your team and this week's opponent. Autopilot pulls the opponent's most recent regular-season games (you pick how many, 7 by default) from The Next Guess, runs the defensive breakdown, and fills in your WhatIfSports defensive playbook for 1st, 2nd, 3rd and 4th down. Then it saves the playbook. Stay logged in to WhatIfSports. It works in a tab next to this one; don't click around in that tab while it runs, and it brings you back here when it's done (about a minute). It doesn't download a file or open Defensive Game Planning. It sends the CSV straight to the same analyzer, and you can download the CSV from the progress log afterwards.</p>
 
   <div class="card" id="extCard">
     <h2>Step 1 · Chrome extension <span id="extPill" class="pill no">Checking…</span></h2>
@@ -170,6 +170,13 @@
         </select>
         <span class="hint">Autopilot uses your own pass, base and blitz sets for this defense.</span>
       </div>
+      <div class="field">
+        <label for="games">Games to analyze</label>
+        <select id="games">
+          {% for n in range(1, 17) %}<option value="{{ n }}"{% if n == 7 %} selected{% endif %}>Last {{ n }} game{{ '' if n == 1 else 's' }}</option>{% endfor %}
+        </select>
+        <span class="hint">Most recent regular-season games played. Never preseason; if they've played fewer, it uses all of them.</span>
+      </div>
     </div>
   </div>
 
@@ -245,13 +252,13 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const fields = ['world', 'division', 'team', 'opponent', 'playbook', 'defense'];
+  const fields = ['world', 'division', 'team', 'opponent', 'playbook', 'defense', 'games'];
   const saved = JSON.parse(localStorage.getItem('wccAutopilot') || '{}');
   fields.forEach((f) => { if (saved[f]) $(f).value = saved[f]; });
 
   let extReady = false;
   let tooOld = false;
-  const MIN_VERSION = '1.3.0';
+  const MIN_VERSION = '1.4.0';
   const LATEST = '{{ extension_version }}';
   const isOlder = (a, b) => {
     const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -449,7 +456,7 @@
     $('logCard').style.display = 'block';
     $('planCard').style.display = 'none';
     try {
-      const got = await callExt('collect', { world: v.world, division: v.division, team: v.team, opponent: v.opponent });
+      const got = await callExt('collect', { world: v.world, division: v.division, team: v.team, opponent: v.opponent, games: parseInt(v.games, 10) || 7 });
       const csvUrl = URL.createObjectURL(new Blob([got.csv], { type: 'text/csv' }));
       const a = document.createElement('a');
       a.href = csvUrl; a.download = `${got.offense.replace(/[^A-Za-z0-9]+/g, '-')}-last-${got.games.length}-games.csv`;
