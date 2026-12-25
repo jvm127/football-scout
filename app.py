@@ -2695,14 +2695,27 @@ def wis_formation_name(name):
     return WIS_FORMATION_NAMES.get(key)
 
 
-def build_defense_plan(formations, rules=None):
-    """formations: the dict _analyze_rows returns. Returns a JSON-able plan."""
+AUTOPILOT_MIN_PLAYS_DEFAULT = 5
+
+
+def build_defense_plan(formations, rules=None, min_plays=AUTOPILOT_MIN_PLAYS_DEFAULT):
+    """formations: the dict _analyze_rows returns. Returns a JSON-able plan.
+
+    A range with fewer than min_plays plays (including none) uses the
+    formation's run % for that whole down instead; if the whole down is also
+    under min_plays it uses the formation's run % across all downs.
+    """
     rules = rules or AUTOPILOT_DEFAULT_RULES
+    min_plays = max(1, int(min_plays or 1))
     plan = []
     for fname, fdata in formations.items():
         wis_name = wis_formation_name(fname)
+        all_runs = sum(b['runs'] for d in (1, 2, 3, 4) for b in fdata['results'][d])
+        all_total = sum(b['total'] for d in (1, 2, 3, 4) for b in fdata['results'][d])
         downs = {}
         for down in (1, 2, 3, 4):
+            down_runs = sum(b['runs'] for b in fdata['results'][down])
+            down_total = sum(b['total'] for b in fdata['results'][down])
             rows = []
             for b in fdata['results'][down]:
                 pct = b['run_pct']
@@ -2710,8 +2723,18 @@ def build_defense_plan(formations, rules=None):
                     'range': b['label'], 'yards': b['range'],
                     'runs': b['runs'], 'total': b['total'], 'run_pct': pct,
                 }
+                if b['total'] < min_plays:
+                    if down_total >= min_plays:
+                        pct = round(down_runs / down_total * 100)
+                        row['fallback'] = f'{b["total"]} plays, used the {down_total}-play {_ordinal(down)} down average'
+                    elif all_total:
+                        pct = round(all_runs / all_total * 100)
+                        row['fallback'] = f'{b["total"]} plays, used the formation\'s {all_total}-play average'
+                    else:
+                        pct = None
+                    row['used_pct'] = pct
                 if pct is None:
-                    row['skip'] = True  # no plays — leave the WIS row as it is
+                    row['skip'] = True  # no plays at all — leave the WIS row as it is
                 else:
                     kind = autopilot_pick(rules['set'], pct)
                     blitz = autopilot_pick(rules['blitz'], pct)
@@ -2732,7 +2755,12 @@ def build_defense_plan(formations, rules=None):
             'play_count': fdata['play_count'], 'downs': downs,
         })
     ranges = {str(d): {'medium': DOWN_THRESHOLDS[d][0], 'long': DOWN_THRESHOLDS[d][1]} for d in (1, 2, 3, 4)}
-    return {'formations': plan, 'ranges': ranges, 'normal_cover': AUTOPILOT_NORMAL_COVER}
+    return {'formations': plan, 'ranges': ranges, 'normal_cover': AUTOPILOT_NORMAL_COVER,
+            'min_plays': min_plays}
+
+
+def _ordinal(n):
+    return {1: '1st', 2: '2nd', 3: '3rd', 4: '4th'}[n]
 
 
 EXTENSION_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extension')
@@ -2773,7 +2801,11 @@ def autopilot_plan():
         return jsonify(error=f"Could not read the CSV: {e}"), 400
     if total_plays == 0:
         return jsonify(error=f"No plays found for '{team}' in the CSV."), 400
-    out = build_defense_plan(formations, rules)
+    try:
+        min_plays = int(data.get('min_plays', AUTOPILOT_MIN_PLAYS_DEFAULT))
+    except (TypeError, ValueError):
+        min_plays = AUTOPILOT_MIN_PLAYS_DEFAULT
+    out = build_defense_plan(formations, rules, max(1, min(30, min_plays)))
     out.update({'team': team, 'total_plays': total_plays, 'all_formations': all_names})
     return jsonify(out)
 

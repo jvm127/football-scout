@@ -118,19 +118,21 @@ function pgTngOpenGames() {
   return false;
 }
 
-function pgTngSelectGames(maxGames) {
+function pgTngSelectGames(maxGames, humanOnly) {
   const rows = [...document.querySelectorAll('table tbody tr')].filter((r) => r.cells.length >= 6);
   if (!rows.length) return null;
   const isOn = (r) => { const t = r.cells[5].querySelector('div'); return t && !t.className.includes('bg-gray-300'); };
   const played = rows.filter((r) => {
     const type = r.cells[0].textContent.trim();
     const box = r.cells[4].textContent.trim();
+    const coach = r.cells[3].textContent.trim();
+    if (humanOnly && /^sim ai$/i.test(coach)) return false;
     return !/exhibition|pre-?season|next season/i.test(type) && box && box !== '-';
   });
   const pick = played.slice(-maxGames);
   rows.forEach((r) => { const want = pick.includes(r); const t = r.cells[5].querySelector('div'); if (t && isOn(r) !== want) t.click(); });
   return {
-    games: pick.map((r) => ({ type: r.cells[0].textContent.trim(), date: r.cells[1].textContent.trim(), opponent: r.cells[2].textContent.trim(), result: r.cells[4].textContent.trim() })),
+    games: pick.map((r) => ({ type: r.cells[0].textContent.trim(), date: r.cells[1].textContent.trim(), opponent: r.cells[2].textContent.trim(), coach: r.cells[3].textContent.trim(), result: r.cells[4].textContent.trim() })),
   };
 }
 
@@ -293,6 +295,73 @@ async function pgFillPlaybook(plan) {
   return { log, problems, sets };
 }
 
+// Records every value on the defensive playbook (all 4 downs) so a run can be undone.
+async function pgSnapshotPlaybook() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const P = 'ctl00_ctl00_ctl00_Main_Main_Main_';
+  const tabs = { 1: 'firstDownTab', 2: 'secondDownTab', 3: 'thirdDownTab', 4: 'fourthDownTab' };
+  const val = (id) => { const e = document.getElementById(P + id); return e ? e.value : null; };
+  const downs = {};
+  for (const d of [1, 2, 3, 4]) {
+    const tab = document.getElementById(tabs[d]);
+    if (!tab) continue;
+    tab.click();
+    await wait(600);
+    const cells = {};
+    let form = null;
+    for (const r of [...document.querySelectorAll('tr')].filter((r) => r.querySelectorAll('input[type=text],select').length >= 4)) {
+      const first = r.cells[0];
+      const n = first.textContent.trim().split('\n')[0].trim();
+      if (!first.querySelector('select,input') && n && !/^(Long|Medium|Short)$/.test(n)) form = n;
+      const range = [...r.cells].map((c) => c.textContent.trim()).find((t) => /^(Long|Medium|Short)$/.test(t));
+      if (!form || !range) continue;
+      [...r.querySelectorAll('input[type=text],select')].forEach((c, i) => { cells[`${form}|${range}|${i}`] = c.value; });
+    }
+    downs[d] = { med: val('MedTextBox'), long: val('LongTextBox'), own: val('InsideOwnBox'), cells };
+  }
+  document.getElementById(tabs[1]).click();
+  return { downs, cellCount: Object.values(downs).reduce((n, d) => n + Object.keys(d.cells).length, 0) };
+}
+
+// Puts a snapshot back (or, with check=true, reports how many values differ from it).
+async function pgApplySnapshot(snap, check) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const P = 'ctl00_ctl00_ctl00_Main_Main_Main_';
+  const tabs = { 1: 'firstDownTab', 2: 'secondDownTab', 3: 'thirdDownTab', 4: 'fourthDownTab' };
+  const fire = (e) => ['focus', 'input', 'keyup', 'change', 'blur'].forEach((t) => e.dispatchEvent(new Event(t, { bubbles: true })));
+  const setVal = (e, v) => { if (!e || v === null || v === undefined || e.value === v) return; e.value = v; fire(e); if (window.jQuery) window.jQuery(e).trigger('change').trigger('keyup').trigger('blur'); };
+  let set = 0; let differ = 0; let missing = 0;
+  for (const d of Object.keys(snap.downs)) {
+    const tab = document.getElementById(tabs[d]);
+    if (!tab) continue;
+    tab.click();
+    await wait(600);
+    const want = snap.downs[d];
+    for (const [id, v] of [['MedTextBox', want.med], ['LongTextBox', want.long], ['InsideOwnBox', want.own]]) {
+      const e = document.getElementById(P + id);
+      if (e && v !== null && e.value !== v) { differ++; if (!check) setVal(e, v); }
+    }
+    let form = null;
+    const seen = new Set();
+    for (const r of [...document.querySelectorAll('tr')].filter((r) => r.querySelectorAll('input[type=text],select').length >= 4)) {
+      const first = r.cells[0];
+      const n = first.textContent.trim().split('\n')[0].trim();
+      if (!first.querySelector('select,input') && n && !/^(Long|Medium|Short)$/.test(n)) form = n;
+      const range = [...r.cells].map((c) => c.textContent.trim()).find((t) => /^(Long|Medium|Short)$/.test(t));
+      if (!form || !range) continue;
+      [...r.querySelectorAll('input[type=text],select')].forEach((c, i) => {
+        const key = `${form}|${range}|${i}`;
+        if (!(key in want.cells)) return;
+        seen.add(key);
+        if (c.value !== want.cells[key]) { differ++; if (!check) { setVal(c, want.cells[key]); set++; } }
+      });
+    }
+    missing += Object.keys(want.cells).filter((k) => !seen.has(k)).length;
+  }
+  document.getElementById(tabs[1]).click();
+  return { set, differ, missing };
+}
+
 function pgClickSave() {
   const el = [...document.querySelectorAll('a,input[type=submit],input[type=button],button')].find((e) => (e.textContent || e.value || '').trim() === 'Save All' && e.offsetParent !== null);
   if (!el) return false;
@@ -391,13 +460,15 @@ async function collect(tabId, p, say) {
   await goto(tabId, `${TNG}${divPath}/${school.wisid}`);
   await waitFor(tabId, pgTngOpenGames, [], 45000, 'the Games list');
   const wantGames = Math.max(1, Math.min(16, parseInt(p.games, 10) || GAMES_TO_ANALYZE));
-  const sel = await waitFor(tabId, pgTngSelectGames, [wantGames], 30000, 'the games list');
-  if (!sel.games.length) throw new Error(`${school.name} has not played a regular-season game yet.`);
-  if (sel.games.length < wantGames) say(`${school.name} has only played ${sel.games.length} regular-season game${sel.games.length === 1 ? '' : 's'}, so using all of them.`);
+  const humanOnly = !!p.humanOnly;
+  const sel = await waitFor(tabId, pgTngSelectGames, [wantGames, humanOnly], 30000, 'the games list');
+  const kindTxt = humanOnly ? 'regular-season games against human coaches' : 'regular-season games';
+  if (!sel.games.length) throw new Error(`${school.name} has not played any ${kindTxt} yet.` + (humanOnly ? ' Turn off "Human-coached games only" to use their Sim AI games.' : ''));
+  if (sel.games.length < wantGames) say(`${school.name} has only played ${sel.games.length} ${kindTxt.replace('games', sel.games.length === 1 ? 'game' : 'games')}, so using all of them.`);
   await sleep(400);
   const count = await exec(tabId, pgTngCountSelected, []);
   if (count !== sel.games.length) throw new Error(`Selected ${count} games but expected ${sel.games.length}.`);
-  say(`Selected ${sel.games.length} games: ${sel.games.map((g) => `${g.date} ${g.opponent}`).join(', ')}`);
+  say(`Selected ${sel.games.length} games: ${sel.games.map((g) => `${g.date} ${g.opponent}${humanOnly ? ` (${g.coach})` : ''}`).join(', ')}`);
 
   const an = await exec(tabId, pgTngAnalyzeUrl, []);
   if (!an || !an.url) throw new Error('"Analyze Selected Games" did not open the analysis.');
@@ -427,7 +498,7 @@ async function collect(tabId, p, say) {
   return { csv: ex.csv, offense: off.label, school, games: sel.games };
 }
 
-async function apply(tabId, p, say) {
+async function apply(tabId, p, say, emit) {
   await selectWisTeam(tabId, p.team, p.world, say);
   say(`Opening your defensive playbook "${p.playbook}"…`);
   await goto(tabId, `${WIS}/gd/Coaching/Playbooks.aspx`);
@@ -436,8 +507,13 @@ async function apply(tabId, p, say) {
   await goto(tabId, pb.href);
   await waitFor(tabId, pgEditorReady, [], 20000, 'the playbook editor');
 
-  say('Filling in 1st, 2nd, 3rd and 4th down…');
+  say('Saving a backup of the playbook first (for Restore previous)…');
   await focusTab(tabId);
+  const snap = await exec(tabId, pgSnapshotPlaybook, [], 60000);
+  if (!snap || !snap.cellCount) throw new Error('Could not back up the playbook, so nothing was changed.');
+  emit({ type: 'snapshot', data: { snapshot: snap, playbook: p.playbook, team: p.team, world: p.world, playbookUrl: pb.href, takenAt: Date.now() } });
+
+  say('Filling in 1st, 2nd, 3rd and 4th down…');
   const fill = await exec(tabId, pgFillPlaybook, [p.plan], 60000);
   if (fill.problems.length) throw new Error('Stopped before saving: ' + fill.problems.join(' | '));
 
@@ -452,6 +528,31 @@ async function apply(tabId, p, say) {
   await focusTab(tabId);
   const ver = await exec(tabId, pgVerifyPlaybook, [p.plan, fill.sets], 60000);
   return { log: fill.log, verified: ver.checked, mismatches: ver.bad, playbookUrl: pb.href };
+}
+
+async function restore(tabId, p, say) {
+  await selectWisTeam(tabId, p.team, p.world, say);
+  say(`Opening your defensive playbook "${p.playbook}"…`);
+  await goto(tabId, `${WIS}/gd/Coaching/Playbooks.aspx`);
+  const pb = await waitFor(tabId, pgFindDefPlaybook, [p.playbook], 20000, 'the playbooks list');
+  if (pb.err) throw new Error(`No defensive playbook named "${p.playbook}" any more.`);
+  await goto(tabId, pb.href);
+  await waitFor(tabId, pgEditorReady, [], 20000, 'the playbook editor');
+  await focusTab(tabId);
+  say('Putting the backed-up values back…');
+  const put = await exec(tabId, pgApplySnapshot, [p.snapshot, false], 60000);
+  if (put.missing) say(`${put.missing} backed-up values have no matching box on the page now; skipped those.`);
+  if (!put.differ) return { changed: 0, mismatches: 0, note: 'The playbook already matches the backup; nothing to restore.' };
+  say('Saving…');
+  if (!(await exec(tabId, pgClickSave, []))) throw new Error('Could not find the Save All button.');
+  await sleep(1500);
+  await waitComplete(tabId);
+  await waitFor(tabId, pgSavedOk, [], 30000, 'WhatIfSports to confirm the save');
+  await waitFor(tabId, pgEditorReady, [], 20000, 'the playbook editor to reload');
+  say('Saved. Double-checking against the backup…');
+  await focusTab(tabId);
+  const chk = await exec(tabId, pgApplySnapshot, [p.snapshot, true], 60000);
+  return { changed: put.differ, mismatches: chk.differ };
 }
 
 // ─── Messaging ──────────────────────────────────────────────────────────────
@@ -475,13 +576,16 @@ chrome.runtime.onConnect.addListener((port) => {
   const send = (m) => { if (alive) try { port.postMessage(m); } catch (e) { alive = false; } };
 
   port.onMessage.addListener(async (msg) => {
-    if (!msg || !msg.id || !['collect', 'apply'].includes(msg.type)) return;
+    if (!msg || !msg.id || !['collect', 'apply', 'restore'].includes(msg.type)) return;
     const say = (text) => send({ type: 'progress', id: msg.id, text });
     // Keep the worker awake for the whole run (Chrome may stop an idle one).
     const keepAlive = setInterval(() => { chrome.runtime.getPlatformInfo(() => {}); send({ type: 'heartbeat', id: msg.id }); }, 15000);
     try {
       const tabId = await getWorkTab(senderTab);
-      const data = msg.type === 'collect' ? await collect(tabId, msg.payload, say) : await apply(tabId, msg.payload, say);
+      const emit = (m) => send(Object.assign({ id: msg.id }, m));
+      const data = msg.type === 'collect' ? await collect(tabId, msg.payload, say)
+        : msg.type === 'apply' ? await apply(tabId, msg.payload, say, emit)
+        : await restore(tabId, msg.payload, say);
       send({ type: 'result', id: msg.id, ok: true, data });
     } catch (e) {
       let m = e && e.message ? e.message : String(e);
@@ -489,7 +593,7 @@ chrome.runtime.onConnect.addListener((port) => {
       send({ type: 'result', id: msg.id, ok: false, error: m });
     } finally {
       clearInterval(keepAlive);
-      if (senderTab && msg.type === 'apply') chrome.tabs.update(senderTab.id, { active: true }).catch(() => {});
+      if (senderTab && msg.type !== 'collect') chrome.tabs.update(senderTab.id, { active: true }).catch(() => {});
     }
   });
 });

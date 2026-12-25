@@ -29,6 +29,8 @@
     .btn { background: #4f6ef7; color: #fff; border: 0; border-radius: 8px; font: inherit; font-weight: 700; font-size: 15px; padding: 12px 22px; cursor: pointer; text-decoration: none; display: inline-block; }
     .btn:hover { background: #3d5be0; }
     .btn:disabled { background: #2d3348; color: #64748b; cursor: not-allowed; }
+    .restore { margin-top: 14px; padding-top: 14px; border-top: 1px solid #2d3348; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .fb { color: #fbbf24; }
     .btn.secondary { background: transparent; border: 1px solid #2d3348; color: #cbd5e1; }
     .status { font-size: 13px; color: #94a3b8; }
     .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
@@ -177,6 +179,21 @@
         </select>
         <span class="hint">Most recent regular-season games played. Never preseason; if they've played fewer, it uses all of them.</span>
       </div>
+      <div class="field">
+        <label for="minPlays">Minimum plays per range</label>
+        <select id="minPlays">
+          {% for n in [1, 2, 3, 4, 5, 6, 8, 10, 12, 15] %}<option value="{{ n }}"{% if n == 5 %} selected{% endif %}>{{ n }} play{{ '' if n == 1 else 's' }}{{ ' (only fill empty ranges)' if n == 1 else '' }}</option>{% endfor %}
+        </select>
+        <span class="hint">Fewer plays than this in a range (including none)? It uses that formation's run % for the whole down instead, or across all downs if the down is thin too.</span>
+      </div>
+      <div class="field">
+        <label for="humanOnly">Games to use</label>
+        <select id="humanOnly">
+          <option value="">All games</option>
+          <option value="1">Human-coached games only</option>
+        </select>
+        <span class="hint">Human only skips their games against Sim AI teams.</span>
+      </div>
     </div>
   </div>
 
@@ -231,6 +248,10 @@
       <button type="button" class="btn secondary small" id="resetRules">Reset to defaults</button>
       <span class="status" id="runStatus"></span>
     </div>
+    <div class="restore" id="restoreBox" style="display:none;">
+      <button type="button" class="btn secondary small" id="restoreBtn">Restore previous</button>
+      <span class="hint" id="restoreInfo"></span>
+    </div>
   </div>
 
   <div class="card" id="logCard" style="display:none;">
@@ -252,13 +273,13 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const fields = ['world', 'division', 'team', 'opponent', 'playbook', 'defense', 'games'];
+  const fields = ['world', 'division', 'team', 'opponent', 'playbook', 'defense', 'games', 'minPlays', 'humanOnly'];
   const saved = JSON.parse(localStorage.getItem('wccAutopilot') || '{}');
   fields.forEach((f) => { if (saved[f]) $(f).value = saved[f]; });
 
   let extReady = false;
   let tooOld = false;
-  const MIN_VERSION = '1.4.0';
+  const MIN_VERSION = '1.5.0';
   const LATEST = '{{ extension_version }}';
   const isOlder = (a, b) => {
     const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -371,6 +392,7 @@
     const p = pending[d.id];
     if (!p) return;
     if (d.type === 'progress') { p.touched = Date.now(); log(d.text); }
+    if (d.type === 'snapshot') { p.touched = Date.now(); saveBackup(d.data); }
     if (d.type === 'result') { delete pending[d.id]; d.ok ? p.resolve(d.data) : p.reject(new Error(d.error)); }
   });
   document.querySelectorAll('#copyExtUrl, .copy-ext').forEach((btn) => btn.addEventListener('click', async () => {
@@ -428,7 +450,7 @@
           } else {
             html += `<tr><td class="r">${b.range}<br>${esc(b.yards)}</td>
               <td><span class="set ${b.kind}">${esc(DEF + ' ' + KIND_NAME[b.kind])}</span><br><span class="muted">blitz ${b.blitz}% · cover ${esc(b.cover)}</span></td>
-              <td class="p">${b.run_pct}%<br><span class="muted" style="font-weight:400">${b.runs}/${b.total}</span></td></tr>`;
+              <td class="p">${b.fallback ? `<span class="fb" title="${esc(b.fallback)}">${b.used_pct}%*</span>` : b.run_pct + '%'}<br><span class="muted" style="font-weight:400">${b.runs}/${b.total}</span></td></tr>`;
           }
         });
         html += '</table></div>';
@@ -436,6 +458,7 @@
       html += '</div></div>';
     });
     if (!plan.formations.length) html = '<p class="muted">No formation had 20+ plays, so there is nothing to set.</p>';
+    else if (plan.min_plays > 1) html = `<p class="muted"><span class="fb">*</span> Under ${plan.min_plays} plays in that range, so it used the formation's average for the down (hover for details).</p>` + html;
     $('plan').innerHTML = html;
     $('planCard').style.display = 'block';
   }
@@ -456,7 +479,7 @@
     $('logCard').style.display = 'block';
     $('planCard').style.display = 'none';
     try {
-      const got = await callExt('collect', { world: v.world, division: v.division, team: v.team, opponent: v.opponent, games: parseInt(v.games, 10) || 7 });
+      const got = await callExt('collect', { world: v.world, division: v.division, team: v.team, opponent: v.opponent, games: parseInt(v.games, 10) || 7, humanOnly: v.humanOnly === '1' });
       const csvUrl = URL.createObjectURL(new Blob([got.csv], { type: 'text/csv' }));
       const a = document.createElement('a');
       a.href = csvUrl; a.download = `${got.offense.replace(/[^A-Za-z0-9]+/g, '-')}-last-${got.games.length}-games.csv`;
@@ -466,11 +489,13 @@
       log('Analyzing ' + got.offense + "'s plays…");
       const r = await fetch('/api/autopilot/plan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-        body: JSON.stringify({ team: got.offense, csv: got.csv, rules }),
+        body: JSON.stringify({ team: got.offense, csv: got.csv, rules, min_plays: parseInt(v.minPlays, 10) || 5 }),
       });
       const plan = await r.json();
       if (!r.ok) throw new Error(plan.error || ('Analysis failed (' + r.status + ')'));
       log(`${plan.total_plays} plays analyzed. Formations with 20+ plays: ${plan.formations.map((f) => f.formation).join(', ') || 'none'}.`);
+      const thin = plan.formations.reduce((n, f) => n + Object.values(f.downs).flat().filter((x) => x.fallback).length, 0);
+      if (thin) log(`${thin} range${thin === 1 ? ' has' : 's have'} fewer than ${plan.min_plays} plays, so ${thin === 1 ? 'it uses' : 'they use'} the formation's average (marked * in the plan).`);
       $('rulesUsed').innerHTML = describeRules(rules);
       renderPlan(plan);
       const usable = plan.formations.filter((f) => f.wis_name);
@@ -482,13 +507,59 @@
         res.mismatches.forEach((m) => log('Mismatch: ' + m, 'err'));
         throw new Error('Saved, but some values did not stick. Check the playbook.');
       }
-      log(`Done. Saved and double-checked ${res.verified} settings in "${v.playbook}".`, 'ok');
+      log(`Done. Saved and double-checked ${res.verified} settings in "${v.playbook}". Changed your mind? Click "Restore previous" to put back what it had before.`, 'ok');
       $('runStatus').textContent = 'Done. Playbook saved.';
     } catch (e) {
       log(e.message, 'err');
       $('runStatus').textContent = 'Stopped. See the progress log.';
     } finally {
       $('runBtn').disabled = !extReady || tooOld;
+      $('restoreBtn').disabled = !extReady || tooOld;
+    }
+  });
+
+  // ── Undo: the extension backs up the playbook before every fill.
+  const BACKUP_KEY = 'wccAutopilotBackups';
+  const backups = () => { try { return JSON.parse(localStorage.getItem(BACKUP_KEY) || '{}'); } catch (e) { return {}; } };
+  const backupKey = (world, team, playbook) => [world, team, playbook].map((x) => (x || '').toLowerCase().trim()).join('|');
+  function saveBackup(b) {
+    const all = backups();
+    all[backupKey(b.world, b.team, b.playbook)] = b;
+    try { localStorage.setItem(BACKUP_KEY, JSON.stringify(all)); } catch (e) { log('Could not keep the backup in this browser (storage full), so Restore previous will not be available for this run.', 'err'); }
+    showRestore();
+  }
+  function currentBackup() {
+    const team = $('team').value.trim();
+    const playbook = $('playbook').value.trim() || team;
+    return backups()[backupKey($('world').value, team, playbook)];
+  }
+  function showRestore() {
+    const b = currentBackup();
+    $('restoreBox').style.display = b ? 'flex' : 'none';
+    if (b) $('restoreInfo').textContent = `Puts "${b.playbook}" (${b.team}, ${b.world}) back to how it was before Autopilot's run on ${new Date(b.takenAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
+  }
+  ['world', 'team', 'playbook'].forEach((f) => $(f).addEventListener('input', showRestore));
+  $('world').addEventListener('change', showRestore);
+  showRestore();
+  $('restoreBtn').addEventListener('click', async () => {
+    const b = currentBackup();
+    if (!b) return;
+    if (!extReady || tooOld) { $('runStatus').textContent = 'Update or connect the extension first (Step 1).'; return; }
+    $('restoreBtn').disabled = true; $('runBtn').disabled = true;
+    $('runStatus').textContent = 'Restoring…';
+    $('log').innerHTML = '';
+    $('logCard').style.display = 'block';
+    try {
+      const res = await callExt('restore', { world: b.world, team: b.team, playbook: b.playbook, snapshot: b.snapshot });
+      if (res.note) { log(res.note, 'ok'); }
+      else if (res.mismatches) { throw new Error(`Saved, but ${res.mismatches} values still differ from the backup. Check the playbook.`); }
+      else log(`Restored. Put back ${res.changed} values in "${b.playbook}" and double-checked them.`, 'ok');
+      $('runStatus').textContent = 'Restored.';
+    } catch (e) {
+      log(e.message, 'err');
+      $('runStatus').textContent = 'Restore stopped. See the progress log.';
+    } finally {
+      $('restoreBtn').disabled = !extReady || tooOld; $('runBtn').disabled = !extReady || tooOld;
     }
   });
 })();
